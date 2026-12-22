@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -123,6 +124,20 @@ class EngineTests(unittest.TestCase):
             apply_project(self.repo)
         self.assertFalse(output.exists())
 
+    @unittest.skipUnless(os.name == "nt", "Windows tracked paths are case-insensitive")
+    def test_differently_cased_head_path_is_not_recreated(self) -> None:
+        relative = ".GITHUB/INSTRUCTIONS/DA-CONTROL-PLANE.INSTRUCTIONS.MD"
+        tracked = self.repo.joinpath(*relative.split("/"))
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("committed instructions\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "--", relative], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "upper-case path"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "rm", "--quiet", "--", relative], check=True)
+        adopt_project(self.repo)
+        with self.assertRaisesRegex(ControlPlaneError, "tracked by Git"):
+            apply_project(self.repo)
+        self.assertFalse((self.repo / ".github" / "instructions" / "da-control-plane.instructions.md").exists())
+
     def test_clean_removes_owned_outputs_and_leaves_other_excludes(self) -> None:
         info_exclude = self.repo / ".git" / "info" / "exclude"
         info_exclude.write_bytes(b"*.local\n")
@@ -164,10 +179,92 @@ class EngineTests(unittest.TestCase):
             configure_project(self.repo, mode="missing-mode")
 
     def test_clone_refuses_credentials_in_url_without_saving_them(self) -> None:
-        destination = self.base / "clone"
-        with self.assertRaisesRegex(ControlPlaneError, "Credential-bearing clone URLs are refused"):
-            clone_project("https://user:secret@example.invalid/org/repo.git", destination)
-        self.assertFalse(destination.exists())
+        seed = self.repo / "seed.txt"
+        seed.write_text("fixture\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "seed.txt"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "seed"], check=True)
+        for index, query in enumerate(("sig=fixture-sas", "Signature=fixture-signature", "token=fixture-token")):
+            destination = self.base / f"credential-clone-{index}"
+            with self.subTest(query=query), self.assertRaisesRegex(
+                ControlPlaneError, "query strings"
+            ):
+                clone_project(f"{self.repo.as_uri()}?{query}", destination)
+            self.assertFalse(destination.exists())
+        with self.assertRaisesRegex(ControlPlaneError, "query strings"):
+            clone_project("https://fixture-user:fixture-secret@example.invalid/repository.git", self.base / "userinfo-clone")
+        self.assertFalse((self.base / "userinfo-clone").exists())
+
+        safe_destination = self.base / "safe-clone"
+        clone_project(str(self.repo), safe_destination)
+        remote_url = subprocess.run(
+            ["git", "-C", str(safe_destination), "config", "--get", "remote.origin.url"],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        ).stdout
+        self.assertNotRegex(remote_url.casefold(), r"(sig|signature|token|password)=")
+
+    def test_clean_preserves_shared_exclude_entries_for_another_worktree(self) -> None:
+        seed = self.repo / "seed.txt"
+        seed.write_text("fixture\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "seed.txt"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "seed"], check=True)
+        linked = self.base / "linked-worktree"
+        subprocess.run(
+            ["git", "-C", str(self.repo), "worktree", "add", "--quiet", "--detach", str(linked), "HEAD"],
+            check=True,
+        )
+        adopt_project(self.repo)
+        adopt_project(linked)
+        apply_project(self.repo)
+        apply_project(linked)
+        first_exclude = subprocess.run(
+            ["git", "-C", str(self.repo), "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        second_exclude = subprocess.run(
+            ["git", "-C", str(linked), "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        self.assertEqual(os.path.normcase(first_exclude), os.path.normcase(second_exclude))
+
+        clean_project(self.repo)
+        expected_entry = b"/.github/instructions/da-control-plane.instructions.md"
+        self.assertIn(expected_entry, Path(first_exclude).read_bytes())
+        linked_status = subprocess.run(
+            ["git", "-C", str(linked), "status", "--porcelain", "--untracked-files=all"],
+            check=True,
+            capture_output=True,
+        ).stdout
+        self.assertEqual(linked_status, b"")
+        clean_project(linked)
+        self.assertNotIn(expected_entry, Path(first_exclude).read_bytes())
+
+    def test_malformed_state_collection_shapes_raise_control_plane_error(self) -> None:
+        adopt_project(self.repo)
+        state_file = next((self.home / "projects").glob("*.json"))
+        baseline = json.loads(state_file.read_text(encoding="utf-8"))
+        malformed = {
+            "include": [],
+            "exclude": [],
+            "stacks": {},
+            "clients": {},
+            "owned_outputs": [],
+            "owned_links": [],
+            "owned_excludes": {},
+        }
+        for field, invalid_value in malformed.items():
+            with self.subTest(field=field):
+                broken = dict(baseline)
+                broken[field] = invalid_value
+                state_file.write_text(json.dumps(broken), encoding="utf-8")
+                with self.assertRaises(ControlPlaneError):
+                    adopt_project(self.repo)
 
     def test_cleanup_refuses_modified_owned_file(self) -> None:
         adopt_project(self.repo)

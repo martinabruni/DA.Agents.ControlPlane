@@ -11,7 +11,7 @@ A local Windows CLI and first Textual interface for applying selected agent guid
 - Generated instructions and agents use dedicated assistant-specific filenames. Existing unmanaged files, tracked paths, links, or unexpected edits cause a conflict rather than an overwrite.
 - Only engine-owned generated paths get anchored entries in Git's `info/exclude`. Normal `.gitignore` and other exclude entries are left alone. In linked worktrees Git may resolve `info/exclude` to shared repository metadata, so its exclusions can apply across worktrees.
 - `apply` previews exact generated contents and requires confirmation (or `--yes`). `clean` is separate and explicit. Deselecting items does not silently delete prior outputs; use `clean`, then apply the new profile. Applying twice is a no-op. No project scripts or AI/external workflows are run.
-- At runtime, a clone is the only network operation and is performed only by the explicit `repo clone` command or TUI button. Credential-bearing URL user information and sensitive query parameters are refused because Git may save a remote URL in repository metadata; use Git Credential Manager or a credential-free SSH URL. The URL is not stored in control-plane state, and clone errors do not print it.
+- At runtime, a clone is the only network operation and is performed only by the explicit `repo clone` command or TUI button. Credential-bearing URL user information, query strings, and fragments are refused because Git may save a remote URL in repository metadata; use Git Credential Manager or a credential-free SSH URL. The URL is not stored in control-plane state, and clone errors do not print it.
 
 ## Run
 

@@ -11,7 +11,7 @@ import stat
 import subprocess
 import tempfile
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import urlsplit
 
 from .catalog import CLIENTS, CatalogError, CatalogItem, load_catalog, list_skills, validate_identifier
 from .paths import project_state_directory, skill_store
@@ -207,10 +207,33 @@ def _load_state(root: Path, *, create: bool) -> ProjectState:
         raise ControlPlaneError(f"Project state is unreadable: {path.name}") from exc
     if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
         raise ControlPlaneError("Project state has an unsupported format version.")
+    if not isinstance(data.get("repo_root"), str) or not isinstance(data.get("mode"), str):
+        raise ControlPlaneError("Project state is incomplete or invalid.")
+    for key in ("stacks", "clients", "owned_excludes"):
+        value = data.get(key)
+        if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+            raise ControlPlaneError("Project state is incomplete or invalid.")
+    for key in ("include", "exclude"):
+        value = data.get(key)
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"skills", "instructions", "agents"}
+            or any(
+                not isinstance(items, list) or any(not isinstance(item, str) for item in items)
+                for items in value.values()
+            )
+        ):
+            raise ControlPlaneError("Project state is incomplete or invalid.")
+    for key in ("owned_outputs", "owned_links"):
+        value = data.get(key)
+        if not isinstance(value, dict) or not all(
+            isinstance(path, str) and isinstance(item, str) for path, item in value.items()
+        ):
+            raise ControlPlaneError("Project state is incomplete or invalid.")
     try:
         state = ProjectState(
-            repo_root=str(data["repo_root"]),
-            mode=str(data["mode"]),
+            repo_root=data["repo_root"],
+            mode=data["mode"],
             stacks=list(data["stacks"]),
             clients=list(data["clients"]),
             include={key: list(value) for key, value in data["include"].items()},
@@ -245,15 +268,12 @@ def clone_project(url: str, destination: str | Path) -> ProjectState:
     url = url.strip()
     try:
         parsed_url = urlsplit(url)
-        sensitive_query = any(
-            any(marker in key.lower() for marker in ("token", "auth", "password", "secret", "credential"))
-            for key, _ in parse_qsl(parsed_url.query)
-        )
     except ValueError as exc:
         raise ControlPlaneError("The Git clone URL is invalid.") from exc
-    if parsed_url.username is not None or parsed_url.password is not None or sensitive_query:
+    if parsed_url.username is not None or parsed_url.password is not None or parsed_url.query or parsed_url.fragment:
         raise ControlPlaneError(
-            "Credential-bearing clone URLs are refused because Git may save them in repository metadata. "
+            "Credential-bearing URL components, query strings, and fragments are refused because Git may save "
+            "them in repository metadata. "
             "Use Git Credential Manager or a credential-free SSH URL."
         )
     target = Path(destination).expanduser().absolute()
@@ -442,6 +462,18 @@ def _safe_repo_path(root: Path, relative: str, *, allow_leaf_reparse: bool = Fal
 
 
 def _tracked(root: Path, relative: str) -> bool:
+    if os.name == "nt":
+        wanted = os.path.normcase(relative.replace("/", os.sep)).casefold()
+        indexed = _git(["ls-files", "-z"], root)
+        if any(os.path.normcase(path.replace("/", os.sep)).casefold() == wanted for path in indexed.stdout.split("\0")):
+            return True
+        committed = _git(["ls-tree", "-r", "--name-only", "-z", "HEAD"], root, check=False)
+        if committed.returncode not in (0, 128):
+            raise ControlPlaneError(f"Git could not verify whether {relative} is committed.")
+        return committed.returncode == 0 and any(
+            os.path.normcase(path.replace("/", os.sep)).casefold() == wanted
+            for path in committed.stdout.split("\0")
+        )
     result = _git(["ls-files", "--error-unmatch", "--", relative], root, check=False)
     if result.returncode == 0:
         return True
@@ -875,6 +907,54 @@ def status_project(path: str | Path) -> list[str]:
     return rows
 
 
+def _shared_worktree_exclude_ownership(root: Path, exclude: Path) -> tuple[set[str], set[str]]:
+    state_directory = project_state_directory()
+    if not os.path.lexists(state_directory):
+        return set(), set()
+    _assert_no_reparse_components(state_directory)
+    current_state_path = _state_path(root)
+    current_path_key = os.path.normcase(os.path.abspath(current_state_path))
+    exclude_key = os.path.normcase(os.path.abspath(exclude))
+    owned_entries: set[str] = set()
+    required_entries: set[str] = set()
+    for state_path in sorted(state_directory.glob("*.json")):
+        if os.path.normcase(os.path.abspath(state_path)) == current_path_key:
+            continue
+        _assert_no_reparse_components(state_path)
+        try:
+            data = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ControlPlaneError(
+                f"Cannot verify shared worktree exclusions because project state is unreadable: {state_path.name}"
+            ) from exc
+        if (
+            not isinstance(data, dict)
+            or data.get("version") != STATE_VERSION
+            or not isinstance(data.get("repo_root"), str)
+        ):
+            raise ControlPlaneError(
+                f"Cannot verify shared worktree exclusions because project state is invalid: {state_path.name}"
+            )
+        other_path = Path(data["repo_root"])
+        if not other_path.is_absolute() or os.path.normcase(os.path.abspath(_state_path(other_path))) != os.path.normcase(
+            os.path.abspath(state_path)
+        ):
+            raise ControlPlaneError(
+                f"Cannot verify shared worktree exclusions because project state path is invalid: {state_path.name}"
+            )
+        if not os.path.lexists(other_path):
+            continue
+        other_root = repository_root(other_path)
+        other_state = _load_state(other_root, create=False)
+        other_exclude = _exclude_path(other_root)
+        if os.path.normcase(os.path.abspath(other_exclude)) != exclude_key:
+            continue
+        owned_entries.update(other_state.owned_excludes)
+        required_entries.update(_exclude_line(relative) for relative in other_state.owned_outputs)
+        required_entries.update(_exclude_line(relative) for relative in other_state.owned_links)
+    return owned_entries, required_entries
+
+
 def clean_project(path: str | Path) -> tuple[str, ...]:
     root, state = _ensure_repo_state(path)
     files_to_remove: list[Path] = []
@@ -899,7 +979,12 @@ def clean_project(path: str | Path) -> tuple[str, ...]:
         links_to_remove.append((target, Path(source)))
     exclude = _exclude_path(root)
     original_exclude = exclude.read_bytes() if exclude.exists() else b""
-    new_exclude = _exclude_content(original_exclude, state.owned_excludes, remove=True)
+    other_owned, other_required = _shared_worktree_exclude_ownership(root, exclude)
+    current_owned = set(state.owned_excludes)
+    globally_owned = current_owned | other_owned
+    removable_entries = sorted(globally_owned - other_required)
+    preserved_current = sorted(current_owned & other_required)
+    new_exclude = _exclude_content(original_exclude, removable_entries, remove=True)
     previous_state_path = _state_path(root)
     previous_state = previous_state_path.read_bytes() if previous_state_path.exists() else None
     removed_files: list[tuple[Path, bytes]] = []
@@ -920,7 +1005,7 @@ def clean_project(path: str | Path) -> tuple[str, ...]:
             changed.append("Git info/exclude")
         state.owned_outputs.clear()
         state.owned_links.clear()
-        state.owned_excludes.clear()
+        state.owned_excludes = preserved_current
         _save_state(state)
     except BaseException as failure:
         rollback_errors: list[str] = []

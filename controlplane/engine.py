@@ -405,8 +405,8 @@ def _validate_ownership(state: ProjectState) -> None:
     if set(state.owned_links) != set(valid_skill_paths):
         raise ControlPlaneError("Project state contains an unsupported owned skill junction.")
     for relative, name in valid_skill_paths.items():
-        expected = os.path.normcase(os.path.abspath(skill_store() / name))
-        actual = os.path.normcase(os.path.abspath(state.owned_links[relative]))
+        expected = _path_comparison_key(skill_store() / name)
+        actual = _path_comparison_key(state.owned_links[relative])
         if actual != expected:
             raise ControlPlaneError("Project state contains a junction outside the neutral skill store.")
     allowed_excludes = {
@@ -600,6 +600,45 @@ def _file_digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
+def _strip_windows_path_prefix(value: str) -> str:
+    if value.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + value[8:]
+    if value.startswith("\\\\?\\"):
+        return value[4:]
+    if value.startswith("\\??\\"):
+        return value[4:]
+    return value
+
+
+def _path_comparison_key(path: str | Path) -> str:
+    value = os.fspath(path)
+    if os.name != "nt":
+        return os.path.normcase(os.path.normpath(value))
+    absolute = Path(os.path.abspath(_strip_windows_path_prefix(value)))
+    _assert_no_reparse_components(absolute)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_long_path = kernel.GetLongPathNameW
+    get_long_path.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    get_long_path.restype = ctypes.c_uint32
+    current = Path(absolute.anchor)
+    missing_component = False
+    for component in absolute.parts[1:]:
+        next_path = current / component
+        if missing_component or not os.path.lexists(next_path):
+            current = next_path
+            missing_component = True
+            continue
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = get_long_path(str(next_path), buffer, len(buffer))
+        if length >= len(buffer):
+            buffer = ctypes.create_unicode_buffer(length + 1)
+            length = get_long_path(str(next_path), buffer, len(buffer))
+        if not length:
+            raise ControlPlaneError(f"Could not resolve a Windows path alias: {next_path.name}")
+        current = Path(_strip_windows_path_prefix(buffer.value))
+    return os.path.normcase(os.path.normpath(str(current)))
+
+
 def _junction_target(path: Path) -> str | None:
     if not _is_reparse(path):
         return None
@@ -610,12 +649,11 @@ def _junction_target(path: Path) -> str | None:
         target = os.readlink(path)
     except OSError:
         return None
-    return os.path.normcase(os.path.normpath(target.replace("\\\\?\\", "").replace("\\??\\", "")))
+    return _path_comparison_key(target)
 
 
 def _expected_junction_target(path: Path) -> str:
-    normalized = str(path.absolute()).replace("\\\\?\\", "").replace("\\??\\", "")
-    return os.path.normcase(os.path.normpath(normalized))
+    return _path_comparison_key(path)
 
 
 def _create_junction(link: Path, target: Path) -> None:
@@ -744,7 +782,7 @@ def _plan_for_state(root: Path, state: ProjectState) -> list[PlannedChange]:
                 raise ControlPlaneError(f"Skill destination already exists and is not engine-owned: {relative}")
             if _junction_target(target) != _expected_junction_target(Path(state.owned_links[relative])):
                 raise ControlPlaneError(f"Skill junction was changed outside the control plane: {relative}")
-            if os.path.normcase(state.owned_links[relative]) != os.path.normcase(str(source.absolute())):
+            if _expected_junction_target(Path(state.owned_links[relative])) != _expected_junction_target(source):
                 raise ControlPlaneError(f"Skill junction target changed in the profile: {relative}")
             plan.append(PlannedChange("unchanged", relative, f"junction to {source.name}"))
         else:

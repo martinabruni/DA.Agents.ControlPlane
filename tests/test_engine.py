@@ -1,3 +1,4 @@
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from controlplane.engine import (
+    _create_junction,
     ControlPlaneError,
     adopt_project,
     apply_project,
@@ -16,6 +18,7 @@ from controlplane.engine import (
     import_skill,
     plan_project,
 )
+from controlplane.paths import project_state_directory
 
 
 class EngineTests(unittest.TestCase):
@@ -168,6 +171,46 @@ class EngineTests(unittest.TestCase):
         clean_project(self.repo)
         self.assertTrue((imported / "SKILL.md").is_file())
         self.assertFalse(os.path.lexists(junction))
+
+    @unittest.skipUnless(os.name == "nt", "NTFS short-name aliases are Windows-specific")
+    def test_skill_junction_short_path_alias_is_idempotent_and_cleanable(self) -> None:
+        skill_source = self.base / "aliased-source-skill"
+        skill_source.mkdir()
+        (skill_source / "SKILL.md").write_text("# Fixture skill\n", encoding="utf-8")
+        long_home = self.home.resolve()
+        with patch.dict(os.environ, {"DA_CONTROLPLANE_HOME": str(long_home)}):
+            imported = import_skill("aliased-skill", skill_source)
+            buffer = ctypes.create_unicode_buffer(32768)
+            get_short_path = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+            get_short_path.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+            get_short_path.restype = ctypes.c_uint32
+            length = get_short_path(str(imported), buffer, len(buffer))
+            if not length:
+                self.skipTest("Windows did not provide an 8.3 path alias for the temporary skill store.")
+            short_target = Path(buffer.value)
+            if os.path.normcase(str(short_target)) == os.path.normcase(str(imported)):
+                self.skipTest("8.3 aliases are disabled for the temporary skill store.")
+            configure_project(
+                self.repo,
+                clients=["copilot"],
+                include=["skills:aliased-skill"],
+            )
+            first = apply_project(self.repo)
+            self.assertTrue(first.changed)
+            junction = self.repo / ".github" / "skills" / "aliased-skill"
+            junction.rmdir()
+            _create_junction(junction, short_target)
+            state_file = next(project_state_directory().glob("*.json"))
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+            state["owned_links"][".github/skills/aliased-skill"] = str(short_target)
+            state_file.write_text(json.dumps(state), encoding="utf-8")
+
+            second = apply_project(self.repo)
+            self.assertFalse(second.changed)
+            self.assertTrue(second.unchanged)
+            clean_project(self.repo)
+            self.assertTrue((imported / "SKILL.md").is_file())
+            self.assertFalse(os.path.lexists(junction))
 
     def test_invalid_selection_and_non_repository_are_rejected(self) -> None:
         with self.assertRaisesRegex(ControlPlaneError, "not inside a Git repository"):

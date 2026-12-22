@@ -1,0 +1,9 @@
+id = "hardening"
+kind = "mode"
+name = "Hardening"
+description = "Prefer explicit boundaries and fail-closed behavior."
+content = """
+Treat paths, repository files, and external responses as untrusted input. Validate boundaries before acting.
+Prefer least privilege, safe defaults, explicit confirmation for destructive actions, and actionable errors.
+Do not suppress failures or claim validation that was not performed. Keep changes narrowly scoped.
+"""

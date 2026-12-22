@@ -1,0 +1,183 @@
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from controlplane.engine import (
+    ControlPlaneError,
+    adopt_project,
+    apply_project,
+    clean_project,
+    clone_project,
+    configure_project,
+    import_skill,
+    plan_project,
+)
+
+
+class EngineTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory(prefix="control-plane-test-")
+        self.addCleanup(self.temporary.cleanup)
+        self.base = Path(self.temporary.name)
+        self.repo = self.base / "repo"
+        self.repo.mkdir()
+        self.home = self.base / "local-data"
+        subprocess.run(["git", "init", "--quiet", str(self.repo)], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.name", "Fixture"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.email", "fixture@example.invalid"], check=True)
+        self.home_patch = patch.dict(os.environ, {"DA_CONTROLPLANE_HOME": str(self.home)})
+        self.home_patch.start()
+        self.addCleanup(self.home_patch.stop)
+
+    def test_preview_and_apply_generate_machine_owned_guidance(self) -> None:
+        adopt_project(self.repo)
+        plan = plan_project(self.repo)
+        self.assertEqual([change.action for change in plan], ["create", "exclude"])
+        self.assertIn("Make the smallest complete change", "\n".join(change.display() for change in plan))
+        self.assertIn("+/.github/instructions/da-control-plane.instructions.md", "\n".join(change.display() for change in plan))
+        result = apply_project(self.repo)
+        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
+        self.assertTrue(output.is_file())
+        self.assertIn("## MVP", output.read_text(encoding="utf-8"))
+        self.assertIn('applyTo: "**"', output.read_text(encoding="utf-8"))
+        self.assertIn(".github/instructions/da-control-plane.instructions.md", result.changed)
+        exclude = self.repo / ".git" / "info" / "exclude"
+        self.assertIn(b"/.github/instructions/da-control-plane.instructions.md", exclude.read_bytes())
+        status = subprocess.run(
+            ["git", "-C", str(self.repo), "status", "--porcelain"],
+            check=True,
+            capture_output=True,
+        )
+        self.assertEqual(status.stdout, b"")
+
+    def test_profile_composes_mode_stacks_and_client_specific_artifacts(self) -> None:
+        instructions = self.repo / "AGENTS.md"
+        instructions.write_text("repository-owned instructions\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "AGENTS.md"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "instructions"], check=True)
+        adopt_project(self.repo)
+        configure_project(
+            self.repo,
+            mode="hardening",
+            stacks=["python"],
+            clients=["copilot", "claude", "cursor"],
+            include=["instructions:quality", "agents:reviewer"],
+            exclude=["instructions:quality"],
+        )
+        apply_project(self.repo)
+        copilot_instructions = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
+        claude_agent = self.repo / ".claude" / "agents" / "da-control-plane.md"
+        cursor_rules = self.repo / ".cursor" / "rules" / "da-control-plane.mdc"
+        content = copilot_instructions.read_text(encoding="utf-8")
+        self.assertIn("## Hardening", content)
+        self.assertIn("## Python", content)
+        self.assertNotIn("## Reviewable changes", content)
+        self.assertTrue(claude_agent.is_file())
+        self.assertIn("name: da-control-plane", claude_agent.read_text(encoding="utf-8"))
+        self.assertTrue(cursor_rules.is_file())
+        self.assertEqual(instructions.read_text(encoding="utf-8"), "repository-owned instructions\n")
+
+    def test_apply_is_idempotent_and_preserves_existing_excludes(self) -> None:
+        info_exclude = self.repo / ".git" / "info" / "exclude"
+        info_exclude.write_bytes(b"# keep this comment\n*.local\n")
+        adopt_project(self.repo)
+        apply_project(self.repo)
+        second = apply_project(self.repo)
+        self.assertFalse(second.changed)
+        self.assertTrue(second.unchanged)
+        contents = info_exclude.read_bytes()
+        self.assertTrue(contents.startswith(b"# keep this comment\n*.local\n"))
+        self.assertEqual(contents.count(b"/.github/instructions/da-control-plane.instructions.md"), 1)
+
+    def test_apply_refuses_a_plan_changed_after_preview(self) -> None:
+        adopt_project(self.repo)
+        expected = tuple(change.display() for change in plan_project(self.repo))
+        configure_project(self.repo, mode="hardening")
+        with self.assertRaisesRegex(ControlPlaneError, "plan changed since preview"):
+            apply_project(self.repo, expected_plan=expected)
+        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
+        self.assertFalse(output.exists())
+
+    def test_tracked_collision_is_refused_without_modification(self) -> None:
+        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
+        output.parent.mkdir(parents=True)
+        output.write_text("repository-owned instructions\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", str(output.relative_to(self.repo))], check=True)
+        adopt_project(self.repo)
+        with self.assertRaisesRegex(ControlPlaneError, "tracked by Git"):
+            apply_project(self.repo)
+        self.assertEqual(output.read_text(encoding="utf-8"), "repository-owned instructions\n")
+
+    def test_path_tracked_in_head_is_not_recreated_after_staged_deletion(self) -> None:
+        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
+        output.parent.mkdir(parents=True)
+        output.write_text("committed repository instructions\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "fixture"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "rm", "--quiet", str(output.relative_to(self.repo))], check=True)
+        adopt_project(self.repo)
+        with self.assertRaisesRegex(ControlPlaneError, "tracked by Git"):
+            apply_project(self.repo)
+        self.assertFalse(output.exists())
+
+    def test_clean_removes_owned_outputs_and_leaves_other_excludes(self) -> None:
+        info_exclude = self.repo / ".git" / "info" / "exclude"
+        info_exclude.write_bytes(b"*.local\n")
+        adopt_project(self.repo)
+        apply_project(self.repo)
+        removed = clean_project(self.repo)
+        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
+        self.assertFalse(output.exists())
+        self.assertIn(".github/instructions/da-control-plane.instructions.md", removed)
+        self.assertEqual(info_exclude.read_bytes(), b"*.local\n")
+
+    def test_skill_junction_targets_neutral_store_and_clean_keeps_source(self) -> None:
+        skill_source = self.base / "source-skill"
+        skill_source.mkdir()
+        (skill_source / "SKILL.md").write_text("# Fixture skill\n", encoding="utf-8")
+        imported = import_skill("fixture-skill", skill_source)
+        configure_project(
+            self.repo,
+            clients=["copilot"],
+            include=["skills:fixture-skill"],
+        )
+        result = apply_project(self.repo)
+        self.assertIn(".github/skills/fixture-skill", result.changed)
+        junction = self.repo / ".github" / "skills" / "fixture-skill"
+        self.assertTrue(junction.is_dir())
+        self.assertTrue(junction.is_junction())
+        self.assertTrue(os.path.samefile(junction, imported))
+        clean_project(self.repo)
+        self.assertTrue((imported / "SKILL.md").is_file())
+        self.assertFalse(os.path.lexists(junction))
+
+    def test_invalid_selection_and_non_repository_are_rejected(self) -> None:
+        with self.assertRaisesRegex(ControlPlaneError, "not inside a Git repository"):
+            adopt_project(self.base)
+        adopt_project(self.repo)
+        with self.assertRaisesRegex(ControlPlaneError, "category:id"):
+            configure_project(self.repo, include=["bad-selection"])
+        with self.assertRaisesRegex(ControlPlaneError, "Unknown mode"):
+            configure_project(self.repo, mode="missing-mode")
+
+    def test_clone_refuses_credentials_in_url_without_saving_them(self) -> None:
+        destination = self.base / "clone"
+        with self.assertRaisesRegex(ControlPlaneError, "Credential-bearing clone URLs are refused"):
+            clone_project("https://user:secret@example.invalid/org/repo.git", destination)
+        self.assertFalse(destination.exists())
+
+    def test_cleanup_refuses_modified_owned_file(self) -> None:
+        adopt_project(self.repo)
+        apply_project(self.repo)
+        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
+        output.write_text("user change\n", encoding="utf-8")
+        with self.assertRaisesRegex(ControlPlaneError, "Refusing to remove changed"):
+            clean_project(self.repo)
+        self.assertEqual(output.read_text(encoding="utf-8"), "user change\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

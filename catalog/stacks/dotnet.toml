@@ -1,0 +1,7 @@
+id = "dotnet"
+kind = "stack"
+name = ".NET"
+description = ".NET implementation guidance."
+content = """
+Follow repository conventions and established abstractions. Keep dependency and configuration changes explicit, preserve public contracts, and add focused tests for behavior changes.
+"""

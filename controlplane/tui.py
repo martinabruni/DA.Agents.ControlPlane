@@ -148,13 +148,6 @@ class ControlPlaneApp(App[None]):
     .warning {
         color: #b76555;
     }
-
-    @media (max-width: 90) {
-        #controls {
-            width: 39;
-            min-width: 32;
-        }
-    }
     """
 
     def __init__(self) -> None:

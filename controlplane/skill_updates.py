@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 import tomllib
 
 from .catalog import CATALOG_DIRECTORY
@@ -31,7 +32,28 @@ def skill_sources(root: Path = CATALOG_DIRECTORY) -> dict[str, str]:
     return sources
 
 
-def update_skills(names: list[str], *, root: Path = CATALOG_DIRECTORY) -> tuple[str, ...]:
+def _find_npx() -> str | None:
+    executable_names = ("npx.cmd", "npx.exe", "npx") if os.name == "nt" else ("npx",)
+    for executable in executable_names:
+        path = shutil.which(executable)
+        if path:
+            return path
+
+    if os.name == "nt":
+        node_directory = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "nodejs"
+        for executable in ("npx.cmd", "npx.exe"):
+            path = node_directory / executable
+            if path.is_file():
+                return str(path)
+    return None
+
+
+def update_skills(
+    names: list[str],
+    *,
+    root: Path = CATALOG_DIRECTORY,
+    on_output: Callable[[str], None] | None = None,
+) -> tuple[str, ...]:
     sources = skill_sources(root)
     selected = sorted(set(names or sources))
     unknown = [name for name in selected if name not in sources]
@@ -40,7 +62,7 @@ def update_skills(names: list[str], *, root: Path = CATALOG_DIRECTORY) -> tuple[
     if not selected:
         return ()
 
-    npx = shutil.which("npx.cmd" if os.name == "nt" else "npx")
+    npx = _find_npx()
     if npx is None:
         raise ControlPlaneError("npx was not found. Install Node.js and npm first.")
     catalog_skills = root / "skills"
@@ -71,14 +93,34 @@ def update_skills(names: list[str], *, root: Path = CATALOG_DIRECTORY) -> tuple[
         project = staging / "project"
         project.mkdir()
         for source, skills in groups.items():
-            result = subprocess.run(
-                [npx, "--yes", "skills@latest", "add", source, "--skill", *skills,
-                 "--project", "--agent", "codex", "--copy", "--yes", "--no-config", "--no-gitignore"],
+            command = ["--yes", "skills@latest", "add", source, "--skill", *skills,
+                       "--project", "--agent", "codex", "--copy", "--yes", "--no-config", "--no-gitignore"]
+            if os.name == "nt" and npx.lower().endswith((".cmd", ".bat")):
+                command = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", npx, *command]
+            else:
+                command = [npx, *command]
+            process = subprocess.Popen(
+                command,
                 cwd=project,
-                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
             )
-            if result.returncode:
-                raise ControlPlaneError(f"Skill download failed for {source} (exit {result.returncode}).")
+            output = []
+            assert process.stdout is not None
+            for line in process.stdout:
+                output.append(line.rstrip())
+                if on_output is not None:
+                    on_output(line.rstrip())
+            return_code = process.wait()
+            if return_code:
+                detail = output[-1:] or ["No diagnostic output."]
+                raise ControlPlaneError(
+                    f"Skill download failed for {source} (exit {return_code}): {detail[0]}"
+                )
 
         downloaded = project / ".agents" / "skills"
         for name in selected:

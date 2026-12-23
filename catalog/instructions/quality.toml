@@ -1,7 +1,0 @@
-id = "quality"
-kind = "instruction"
-name = "Reviewable changes"
-description = "Keep patches small and easy to verify."
-content = """
-Prefer clear names and simple control flow. Avoid unrelated cleanup. Before finishing, summarize the concrete changes and the checks that actually ran.
-"""

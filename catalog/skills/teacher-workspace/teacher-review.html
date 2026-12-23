@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Eval Review</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600&family=Lora:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg: #faf9f5;
+      --surface: #ffffff;
+      --border: #e8e6dc;
+      --text: #141413;
+      --text-muted: #b0aea5;
+      --accent: #d97757;
+      --accent-hover: #c4613f;
+      --green: #788c5d;
+      --green-bg: #eef2e8;
+      --red: #c44;
+      --red-bg: #fceaea;
+      --header-bg: #141413;
+      --header-text: #faf9f5;
+      --radius: 6px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Lora', Georgia, serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ---- Header ---- */
+    .header {
+      background: var(--header-bg);
+      color: var(--header-text);
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .header h1 {
+      font-family: 'Poppins', sans-serif;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    .header .instructions {
+      font-size: 0.8rem;
+      opacity: 0.7;
+      margin-top: 0.25rem;
+    }
+    .header .progress {
+      font-size: 0.875rem;
+      opacity: 0.8;
+      text-align: right;
+    }
+
+    /* ---- Main content ---- */
+    .main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1.5rem 2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    /* ---- Sections ---- */
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      flex-shrink: 0;
+    }
+    .section-header {
+      font-family: 'Poppins', sans-serif;
+      padding: 0.75rem 1rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .section-body {
+      padding: 1rem;
+    }
+
+    /* ---- Config badge ---- */
+    .config-badge {
+      display: inline-block;
+      padding: 0.2rem 0.625rem;
+      border-radius: 9999px;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-left: 0.75rem;
+      vertical-align: middle;
+    }
+    .config-badge.config-primary {
+      background: rgba(33, 150, 243, 0.12);
+      color: #1976d2;
+    }
+    .config-badge.config-baseline {
+      background: rgba(255, 193, 7, 0.15);
+      color: #f57f17;
+    }
+
+    /* ---- Prompt ---- */
+    .prompt-text {
+      white-space: pre-wrap;
+      font-size: 0.9375rem;
+      line-height: 1.6;
+    }
+
+    /* ---- Outputs ---- */
+    .output-file {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .output-file + .output-file {
+      margin-top: 1rem;
+    }
+    .output-file-header {
+      padding: 0.5rem 0.75rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .output-file-header .dl-btn {
+      font-size: 0.7rem;
+      color: var(--accent);
+      text-decoration: none;
+      cursor: pointer;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-weight: 500;
+      opacity: 0.8;
+    }
+    .output-file-header .dl-btn:hover {
+      opacity: 1;
+      text-decoration: underline;
+    }
+    .output-file-content {
+      padding: 0.75rem;
+      overflow-x: auto;
+    }
+    .output-file-content pre {
+      font-size: 0.8125rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+    }
+    .output-file-content img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+    .output-file-content iframe {
+      width: 100%;
+      height: 600px;
+      border: none;
+    }
+    .output-file-content table {
+      border-collapse: collapse;
+      font-size: 0.8125rem;
+      width: 100%;
+    }
+    .output-file-content table td,
+    .output-file-content table th {
+      border: 1px solid var(--border);
+      padding: 0.375rem 0.5rem;
+      text-align: left;
+    }
+    .output-file-content table th {
+      background: var(--bg);
+      font-weight: 600;
+    }
+    .output-file-content .download-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    .output-file-content .download-link:hover {
+      background: var(--border);
+    }
+    .empty-state {
+      color: var(--text-muted);
+      font-style: italic;
+      padding: 2rem;
+      text-align: center;
+    }
+
+    /* ---- Feedback ---- */
+    .prev-feedback {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.625rem 0.75rem;
+      margin-top: 0.75rem;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+    .prev-feedback-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.25rem;
+      color: var(--text-muted);
+    }
+    .feedback-textarea {
+      width: 100%;
+      min-height: 100px;
+      padding: 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: inherit;
+      font-size: 0.9375rem;
+      line-height: 1.5;
+      resize: vertical;
+      color: var(--text);
+    }
+    .feedback-textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+    .feedback-status {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-top: 0.5rem;
+      min-height: 1.1em;
+    }
+
+    /* ---- Grades (collapsible) ---- */
+    .grades-toggle {
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      user-select: none;
+    }
+    .grades-toggle:hover {
+      color: var(--accent);
+    }
+    .grades-toggle .arrow {
+      margin-right: 0.5rem;
+      transition: transform 0.15s;
+      font-size: 0.75rem;
+    }
+    .grades-toggle .arrow.open {
+      transform: rotate(90deg);
+    }
+    .grades-content {
+      display: none;
+      margin-top: 0.75rem;
+    }
+    .grades-content.open {
+      display: block;
+    }
+    .grades-summary {
+      font-size: 0.875rem;
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .grade-badge {
+      display: inline-block;
+      padding: 0.125rem 0.5rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .grade-pass { background: var(--green-bg); color: var(--green); }
+    .grade-fail { background: var(--red-bg); color: var(--red); }
+    .assertion-list {
+      list-style: none;
+    }
+    .assertion-item {
+      padding: 0.625rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8125rem;
+    }
+    .assertion-item:last-child { border-bottom: none; }
+    .assertion-status {
+      font-weight: 600;
+      margin-right: 0.5rem;
+    }
+    .assertion-status.pass { color: var(--green); }
+    .assertion-status.fail { color: var(--red); }
+    .assertion-evidence {
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      margin-top: 0.25rem;
+      padding-left: 1.5rem;
+    }
+
+    /* ---- View tabs ---- */
+    .view-tabs {
+      display: flex;
+      gap: 0;
+      padding: 0 2rem;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .view-tab {
+      font-family: 'Poppins', sans-serif;
+      padding: 0.625rem 1.25rem;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s;
+    }
+    .view-tab:hover { color: var(--text); }
+    .view-tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+    .view-panel { display: none; }
+    .view-panel.active { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+
+    /* ---- Benchmark view ---- */
+    .benchmark-view {
+      padding: 1.5rem 2rem;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .benchmark-table {
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: 0.8125rem;
+      width: 100%;
+      margin-bottom: 1.5rem;
+    }
+    .benchmark-table th, .benchmark-table td {
+      padding: 0.625rem 0.75rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+    .benchmark-table th {
+      font-family: 'Poppins', sans-serif;
+      background: var(--header-bg);
+      color: var(--header-text);
+      font-weight: 500;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .benchmark-table tr:hover { background: var(--bg); }
+    .benchmark-table tr.benchmark-row-with { background: rgba(33, 150, 243, 0.06); }
+    .benchmark-table tr.benchmark-row-without { background: rgba(255, 193, 7, 0.06); }
+    .benchmark-table tr.benchmark-row-with:hover { background: rgba(33, 150, 243, 0.12); }
+    .benchmark-table tr.benchmark-row-without:hover { background: rgba(255, 193, 7, 0.12); }
+    .benchmark-table tr.benchmark-row-avg { font-weight: 600; border-top: 2px solid var(--border); }
+    .benchmark-table tr.benchmark-row-avg.benchmark-row-with { background: rgba(33, 150, 243, 0.12); }
+    .benchmark-table tr.benchmark-row-avg.benchmark-row-without { background: rgba(255, 193, 7, 0.12); }
+    .benchmark-delta-positive { color: var(--green); font-weight: 600; }
+    .benchmark-delta-negative { color: var(--red); font-weight: 600; }
+    .benchmark-notes {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+    }
+    .benchmark-notes h3 {
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.875rem;
+      margin-bottom: 0.75rem;
+    }
+    .benchmark-notes ul {
+      list-style: disc;
+      padding-left: 1.25rem;
+    }
+    .benchmark-notes li {
+      font-size: 0.8125rem;
+      line-height: 1.6;
+      margin-bottom: 0.375rem;
+    }
+    .benchmark-empty {
+      color: var(--text-muted);
+      font-style: italic;
+      text-align: center;
+      padding: 3rem;
+    }
+
+    /* ---- Navigation ---- */
+    .nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1rem 2rem;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .nav-btn {
+      font-family: 'Poppins', sans-serif;
+      padding: 0.5rem 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--text);
+      transition: all 0.15s;
+    }
+    .nav-btn:hover:not(:disabled) {
+      background: var(--bg);
+      border-color: var(--text-muted);
+    }
+    .nav-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .done-btn {
+      font-family: 'Poppins', sans-serif;
+      padding: 0.5rem 1.5rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+    .done-btn:hover {
+      background: var(--bg);
+      border-color: var(--text-muted);
+    }
+    .done-btn.ready {
+      border: none;
+      background: var(--accent);
+      color: white;
+      font-weight: 600;
+    }
+    .done-btn.ready:hover {
+      background: var(--accent-hover);
+    }
+    /* ---- Done overlay ---- */
+    .done-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 100;
+      justify-content: center;
+      align-items: center;
+    }
+    .done-overlay.visible {
+      display: flex;
+    }
+    .done-card {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 2rem 3rem;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      max-width: 500px;
+    }
+    .done-card h2 {
+      font-size: 1.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .done-card p {
+      color: var(--text-muted);
+      margin-bottom: 1.5rem;
+      line-height: 1.5;
+    }
+    .done-card .btn-row {
+      display: flex;
+      gap: 0.5rem;
+      justify-content: center;
+    }
+    .done-card button {
+      padding: 0.5rem 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      cursor: pointer;
+      font-size: 0.875rem;
+    }
+    .done-card button:hover {
+      background: var(--bg);
+    }
+    /* ---- Toast ---- */
+    .toast {
+      position: fixed;
+      bottom: 5rem;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--header-bg);
+      color: var(--header-text);
+      padding: 0.625rem 1.25rem;
+      border-radius: var(--radius);
+      font-size: 0.875rem;
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+      z-index: 200;
+    }
+    .toast.visible {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" style="height:100vh; display:flex; flex-direction:column;">
+    <div class="header">
+      <div>
+        <h1>Eval Review: <span id="skill-name"></span></h1>
+        <div class="instructions">Review each output and leave feedback below. Navigate with arrow keys or buttons. When done, copy feedback and paste into Claude Code.</div>
+      </div>
+      <div class="progress" id="progress"></div>
+    </div>
+
+    <!-- View tabs (only shown when benchmark data exists) -->
+    <div class="view-tabs" id="view-tabs" style="display:none;">
+      <button class="view-tab active" onclick="switchView('outputs')">Outputs</button>
+      <button class="view-tab" onclick="switchView('benchmark')">Benchmark</button>
+    </div>
+
+    <!-- Outputs panel (qualitative review) -->
+    <div class="view-panel active" id="panel-outputs">
+    <div class="main">
+      <!-- Prompt -->
+      <div class="section">
+        <div class="section-header">Prompt <span class="config-badge" id="config-badge" style="display:none;"></span></div>
+        <div class="section-body">
+          <div class="prompt-text" id="prompt-text"></div>
+        </div>
+      </div>
+
+      <!-- Outputs -->
+      <div class="section">
+        <div class="section-header">Output</div>
+        <div class="section-body" id="outputs-body">
+          <div class="empty-state">No output files found</div>
+        </div>
+      </div>
+
+      <!-- Previous Output (collapsible) -->
+      <div class="section" id="prev-outputs-section" style="display:none;">
+        <div class="section-header">
+          <div class="grades-toggle" onclick="togglePrevOutputs()">
+            <span class="arrow" id="prev-outputs-arrow">&#9654;</span>
+            Previous Output
+          </div>
+        </div>
+        <div class="grades-content" id="prev-outputs-content"></div>
+      </div>
+
+      <!-- Grades (collapsible) -->
+      <div class="section" id="grades-section" style="display:none;">
+        <div class="section-header">
+          <div class="grades-toggle" onclick="toggleGrades()">
+            <span class="arrow" id="grades-arrow">&#9654;</span>
+            Formal Grades
+          </div>
+        </div>
+        <div class="grades-content" id="grades-content"></div>
+      </div>
+
+      <!-- Feedback -->
+      <div class="section">
+        <div class="section-header">Your Feedback</div>
+        <div class="section-body">
+          <textarea
+            class="feedback-textarea"
+            id="feedback"
+            placeholder="What do you think of this output? Any issues, suggestions, or things that look great?"
+          ></textarea>
+          <div class="feedback-status" id="feedback-status"></div>
+          <div class="prev-feedback" id="prev-feedback" style="display:none;">
+            <div class="prev-feedback-label">Previous feedback</div>
+            <div id="prev-feedback-text"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="nav" id="outputs-nav">
+      <button class="nav-btn" id="prev-btn" onclick="navigate(-1)">&#8592; Previous</button>
+      <button class="done-btn" id="done-btn" onclick="showDoneDialog()">Submit All Reviews</button>
+      <button class="nav-btn" id="next-btn" onclick="navigate(1)">Next &#8594;</button>
+    </div>
+    </div><!-- end panel-outputs -->
+
+    <!-- Benchmark panel (quantitative stats) -->
+    <div class="view-panel" id="panel-benchmark">
+      <div class="benchmark-view" id="benchmark-content">
+        <div class="benchmark-empty">No benchmark data available. Run a benchmark to see quantitative results here.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Done overlay -->
+  <div class="done-overlay" id="done-overlay">
+    <div class="done-card">
+      <h2>Review Complete</h2>
+      <p>Your feedback has been saved. Go back to your Claude Code session and tell Claude you're done reviewing.</p>
+      <div class="btn-row">
+        <button onclick="closeDoneDialog()">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ---- Embedded data (injected by generate_review.py) ----
+    const EMBEDDED_DATA = {"skill_name": "teacher", "runs": [{"id": "eval-0-dns-explainer-with_skill", "prompt": "Spiegami come funziona il DNS: non ne so nulla, ma vorrei capire cosa succede quando apro un sito e cosa significano i termini tecnici.", "eval_id": 0, "outputs": [{"name": "answer.md", "type": "text", "content": "# DNS: cosa succede quando apri un sito\n\n## L\u2019idea di base\n\nQuando vuoi visitare un sito, di solito scrivi un **nome** facile da ricordare, per esempio `www.example.com`. I computer, per\u00f2, per comunicare devono sapere a quale **indirizzo IP** inviare i dati, per esempio `93.184.216.34` (un indirizzo IPv4). Il **DNS** (*Domain Name System*, \u00absistema dei nomi di dominio\u00bb) \u00e8 il servizio distribuito che permette di trovare le informazioni associate a un nome, spesso proprio l\u2019indirizzo IP da contattare.\n\nUn\u2019analogia utile \u00e8 la rubrica del telefono: cerchi il nome di una persona per trovare il suo numero. Ma il DNS non \u00e8 una singola rubrica centrale: \u00e8 un sistema gerarchico di server e archivi, suddiviso fra molte organizzazioni. Inoltre pu\u00f2 contenere diversi tipi di informazioni, non solo indirizzi IP.\n\n## Un esempio: apri `https://www.example.com/guida`\n\nIl browser separa le parti dell\u2019indirizzo (detto **URL**): `https` indica il protocollo sicuro da usare; `www.example.com` \u00e8 il **nome host** da raggiungere; `/guida` indica una risorsa del sito. Per trovare l\u2019host, il browser avvia, direttamente o tramite il sistema operativo, una ricerca DNS.\n\nIn genere succede quanto segue:\n\n1. **Si controllano le cache.** Il browser, il sistema operativo o una rete locale potrebbero avere gi\u00e0 una risposta recente. Una **cache** \u00e8 una copia temporanea dei dati, conservata per evitare di ripetere una ricerca. Se la risposta \u00e8 ancora valida, si pu\u00f2 riutilizzare subito.\n2. **Il dispositivo interroga un resolver.** Se non trova una risposta valida, il dispositivo invia la richiesta a un **resolver DNS ricorsivo**: un server che si occupa di cercare la risposta per conto del dispositivo. Spesso \u00e8 gestito dal fornitore Internet, dall\u2019azienda o dal router; si pu\u00f2 anche configurare un altro servizio DNS. Il piccolo componente del dispositivo che inoltra le richieste \u00e8 spesso chiamato **stub resolver**.\n3. **Il resolver consulta la gerarchia DNS, se necessario.** Per trovare un nome che non ha in cache, il resolver parte dai server DNS **root** (radice), poi segue i riferimenti verso server sempre pi\u00f9 specifici. Per `www.example.com`, in modo semplificato:\n   - un server root indica a quali server rivolgersi per il dominio di primo livello `.com`;\n   - un server di `.com` indica i **nameserver** responsabili di `example.com`;\n   - un **server DNS autorevole** per `example.com` fornisce la risposta per `www.example.com`, ad esempio un indirizzo IPv4 o IPv6.\n\n   I server root e quelli del dominio `.com` normalmente non restituiscono l\u2019indirizzo finale del sito: indicano il passo successivo. Il resolver segue questi riferimenti, chiamati **referral**. \u00c8 una ricerca **iterativa** dal punto di vista del resolver (ogni server gli indica dove proseguire), anche se la richiesta del dispositivo al resolver \u00e8 **ricorsiva**: il dispositivo chiede \u00abtrova tu la risposta completa\u00bb.\n4. **La risposta viene restituita e messa in cache.** Il resolver risponde al dispositivo e conserva spesso il risultato per un certo periodo. Anche browser e sistema operativo possono memorizzarlo.\n5. **Il browser contatta il server.** Una volta ottenuto un indirizzo IP, il browser pu\u00f2 iniziare la connessione verso quell\u2019indirizzo. Per un URL `https`, prima di inviare la richiesta web negozia una connessione sicura con **TLS** (*Transport Layer Security*) e verifica il certificato del sito. Poi invia la richiesta HTTP per `/guida` e riceve la pagina e le sue risorse.\n\nQuindi, il DNS aiuta a trovare **dove** contattare un host; non scarica la pagina e non rende sicura, da solo, la comunicazione con il sito.\n\n## I termini DNS pi\u00f9 comuni\n\n- **Dominio:** un nome organizzato in parti separate da punti. In `www.example.com`, `com` \u00e8 il dominio di primo livello (**TLD**, *Top-Level Domain*), `example` \u00e8 il nome registrato sotto `.com`, e `www` \u00e8 un\u2019etichetta sotto `example.com`. Il nome completo \u00e8 spesso chiamato **FQDN** (*Fully Qualified Domain Name*), anche se nell\u2019uso quotidiano si omette il punto finale implicito.\n- **Resolver ricorsivo:** il server che riceve la richiesta dal dispositivo e cerca la risposta completa. \u00abRicorsivo\u00bb descrive il servizio offerto al client: quest\u2019ultimo non deve interrogare da s\u00e9 tutti i server DNS.\n- **Server autorevole:** il server che contiene, direttamente o tramite la propria configurazione, i dati ufficiali per una zona DNS. Una **zona** \u00e8 una parte della gerarchia amministrata da un\u2019organizzazione. \u00abAutorevole\u00bb vuol dire che quella \u00e8 la fonte configurata per i dati della zona, non che il server sia necessariamente il computer che ospita la pagina web.\n- **Nameserver:** un server che fornisce informazioni DNS per una zona. I record **NS** indicano quali nameserver sono responsabili di una zona.\n- **Record DNS:** una voce che associa un nome a un tipo di informazione. I tipi pi\u00f9 frequenti sono:\n  - **A:** indirizzo IPv4;\n  - **AAAA:** indirizzo IPv6;\n  - **CNAME:** alias che rimanda a un altro nome DNS, che dovr\u00e0 essere risolto a sua volta;\n  - **MX:** server che riceve la posta elettronica per un dominio;\n  - **TXT:** testo usato per vari scopi, per esempio alcune verifiche e configurazioni dei servizi.\n- **TTL** (*Time To Live*): il tempo, normalmente espresso in secondi, per cui una risposta pu\u00f2 essere tenuta in cache. Scaduto il TTL, il resolver dovr\u00e0 rinnovarla prima di considerarla aggiornata. Un TTL breve permette di propagare pi\u00f9 rapidamente i cambiamenti, ma pu\u00f2 comportare pi\u00f9 richieste; un TTL lungo riduce le richieste, ma una risposta gi\u00e0 in cache potrebbe restare utilizzabile pi\u00f9 a lungo.\n\n## Perch\u00e9 il DNS \u00e8 distribuito e perch\u00e9 gli indirizzi possono cambiare\n\nNon c\u2019\u00e8 un unico server che conosce tutti i nomi. La responsabilit\u00e0 viene **delegata**: la radice indirizza verso i TLD, e i TLD verso i domini gestiti da organizzazioni specifiche. Cos\u00ec ogni organizzazione pu\u00f2 gestire i propri record senza aggiornare una rubrica mondiale centrale.\n\nInoltre, un nome non corrisponde necessariamente a un solo IP permanente. Un sito pu\u00f2 avere pi\u00f9 indirizzi per distribuire il traffico, migliorare la disponibilit\u00e0 o indirizzare gli utenti a un server vicino. Servizi **CDN** (*Content Delivery Network*) possono rispondere con server diversi a seconda della posizione, della rete o del momento. Anche il risultato in cache pu\u00f2 differire da una risposta ottenuta pi\u00f9 tardi.\n\n## DNS, privacy e sicurezza: tre cose diverse\n\nLe richieste DNS tradizionali spesso viaggiano senza cifratura: chi controlla il tratto di rete fino al resolver pu\u00f2 potenzialmente vedere i nomi richiesti. **DoT** (*DNS over TLS*) e **DoH** (*DNS over HTTPS*) cifrano la comunicazione fra il dispositivo e il resolver. Questo protegge quel tratto, ma il resolver che riceve la richiesta pu\u00f2 comunque vedere i nomi; non significa che tutta l\u2019attivit\u00e0 su Internet sia anonima.\n\n**DNSSEC** aggiunge firme digitali che permettono di verificare l\u2019autenticit\u00e0 e l\u2019integrit\u00e0 di determinate risposte DNS lungo la catena di fiducia. Non cifra le richieste e non nasconde i nomi visitati. \u00c8 diverso da **HTTPS/TLS**, che protegge la connessione al sito e aiuta il browser a verificare l\u2019identit\u00e0 del server. In breve: DNSSEC riguarda la fiducia nei dati DNS; HTTPS riguarda la connessione web sicura.\n\n## Se qualcosa va storto\n\n- **NXDOMAIN:** il DNS afferma che quel nome non esiste (o non \u00e8 pubblicato come nome valido).\n- **SERVFAIL:** il resolver non \u00e8 riuscito a completare la ricerca; pu\u00f2 esserci un problema temporaneo di configurazione o di raggiungibilit\u00e0.\n- **Timeout:** nessuna risposta \u00e8 arrivata in tempo, per esempio per un problema di rete o del server DNS.\n\nQuesti errori non dimostrano necessariamente che il sito sia guasto: potrebbe essere il servizio DNS o il percorso verso di esso a non funzionare. E se il nome si risolve correttamente, il sito pu\u00f2 comunque non caricarsi per altri motivi, come un server web irraggiungibile o un problema TLS.\n\n## In una frase\n\nQuando inserisci un indirizzo, il DNS aiuta il dispositivo a tradurre il nome dell\u2019host in informazioni di rete \u2014 spesso uno o pi\u00f9 IP \u2014 usando cache e server organizzati in una gerarchia; poi il browser usa l\u2019indirizzo trovato per stabilire la connessione e chiedere la pagina."}], "grading": {"expectations": [{"passed": true, "evidence": "The output expands DNS as Domain Name System and explains that it maps a human-readable host such as www.example.com to IP addresses.", "text": "Defines DNS (Domain Name System) in plain language and correctly relates domain names to IP addresses."}, {"passed": true, "evidence": "The output walks through caches, recursive resolver, root/TLD/authoritative referrals, response caching, and the browser connection, defining terms such as TTL, TLS, and DNSSEC.", "text": "Explains the main name-resolution flow in a logically correct sequence, defining relevant technical terms and acronyms when first used."}, {"passed": true, "evidence": "It explicitly distinguishes DNS lookup from downloading the page and from HTTPS/TLS connection security.", "text": "Uses accessible language and concrete examples without implying DNS itself retrieves or secures the web page."}, {"passed": true, "evidence": "The explanation starts from entering a URL and ends with the browser receiving the page, with numbered steps and a summary.", "text": "Provides enough context for a beginner to understand the process rather than only listing components."}], "user_notes_summary": {"workarounds": [], "needs_review": [], "uncertainties": ["Subagent token and exact duration telemetry were not included in the available task results."]}, "claims": [], "summary": {"passed": 4, "pass_rate": 1.0, "total": 4, "failed": 0}, "execution_metrics": {"output_chars": 8206}}}, {"id": "eval-0-dns-explainer-without_skill", "prompt": "Spiegami come funziona il DNS: non ne so nulla, ma vorrei capire cosa succede quando apro un sito e cosa significano i termini tecnici.", "eval_id": 0, "outputs": [{"name": "answer.md", "type": "text", "content": "# Come funziona il DNS?\n\nIl **DNS** (*Domain Name System*, sistema dei nomi di dominio) \u00e8 il servizio che aiuta il tuo dispositivo a trovare il server giusto quando scrivi l\u2019indirizzo di un sito. In pratica, traduce nomi facili da ricordare, come `www.example.com`, in indirizzi numerici chiamati **indirizzi IP**, che i computer usano per comunicare.\n\nUn paragone: il DNS \u00e8 come una rubrica. Tu cerchi il nome di una persona; la rubrica ti restituisce il numero da chiamare. Il DNS fa qualcosa di simile per i siti, anche se la risposta pu\u00f2 cambiare e un sito pu\u00f2 avere pi\u00f9 server.\n\n## Che cosa succede quando apri un sito\n\nImmagina di digitare `https://www.example.com/negozio` nella barra del browser.\n\n1. **Il browser separa le parti dell\u2019indirizzo.** `https` indica il protocollo sicuro da usare; `www.example.com` \u00e8 il nome del sito, o **nome host**; `/negozio` indica la pagina richiesta. Per trovare il server, il browser deve prima risolvere il nome host.\n2. **Cerca una risposta gi\u00e0 in memoria.** Browser, sistema operativo o rete locale potrebbero avere ancora un risultato DNS valido in **cache**. Se lo trovano, spesso non serve chiedere altrove. Le risposte hanno in genere una durata, detta **TTL** (*Time To Live*), trascorsa la quale la cache va aggiornata.\n3. **Se serve, chiede a un resolver DNS.** \u00c8 il servizio che cerca la risposta per conto del dispositivo. Spesso \u00e8 fornito dal provider Internet, dall\u2019azienda o da un servizio DNS scelto nelle impostazioni. Il computer di solito interroga questo **resolver ricorsivo**: \u201cTrova per me l\u2019indirizzo di questo nome e restituiscimi il risultato\u201d.\n4. **Il resolver consulta la gerarchia DNS.** Se non ha gi\u00e0 la risposta in cache, pu\u00f2 chiedere indicazioni ai server DNS, procedendo dall\u2019alto verso il basso:\n   - un **server root** indica i server competenti per il suffisso finale;\n   - un server del **TLD** (*Top-Level Domain*), per esempio `.com` o `.it`, indica chi gestisce quel dominio;\n   - un **server DNS autorevole** per `example.com` fornisce la risposta ufficiale per quel dominio.\n5. **La risposta torna al dispositivo.** Pu\u00f2 contenere uno o pi\u00f9 IP. Il resolver e il dispositivo possono conservarla in cache per il TTL indicato.\n6. **Il browser contatta il server tramite Internet.** Si collega all\u2019IP ottenuto, negozia la connessione HTTPS e invia la richiesta per `/negozio`. Il server (o un servizio che gli fa da tramite) restituisce la pagina, che il browser mostra.\n\nQueste fasi sono una versione semplificata: alcune risposte sono gi\u00e0 in cache, alcuni passaggi possono essere accorpati e grandi siti possono distribuire il traffico tra server diversi.\n\n## I termini pi\u00f9 comuni\n\n- **Dominio:** un nome registrato, per esempio `example.com`. I nomi sono organizzati a livelli: in `www.example.com`, `.com` \u00e8 il TLD, `example` \u00e8 il dominio di secondo livello e `www` \u00e8 un **sottodominio** (e anche il nome host richiesto).\n- **Indirizzo IP:** l\u2019indirizzo numerico usato per raggiungere un dispositivo o un servizio. IPv4 assomiglia a `192.0.2.10`; IPv6 \u00e8 pi\u00f9 lungo e usa anche lettere, per esempio `2001:db8::10`.\n- **Resolver ricorsivo:** il servizio che riceve la domanda dal dispositivo e cerca la risposta completa, eventualmente interrogando altri server.\n- **Server autorevole:** la fonte che pubblica le informazioni DNS ufficiali per uno o pi\u00f9 domini.\n- **Record DNS:** una voce della \u201crubrica\u201d DNS. Alcuni tipi frequenti sono:\n  - **A:** associa un nome a un indirizzo IPv4.\n  - **AAAA:** associa un nome a un indirizzo IPv6.\n  - **CNAME:** indica che un nome \u00e8 un alias di un altro nome.\n  - **MX:** indica quali server ricevono la posta elettronica del dominio.\n  - **NS:** indica i server DNS autorevoli per il dominio.\n- **Cache e TTL:** la cache conserva temporaneamente le risposte; il TTL indica per quanto tempo una risposta pu\u00f2 essere riutilizzata prima di dover essere aggiornata.\n- **Propagazione DNS:** espressione usata quando una modifica ai record diventa visibile in luoghi diversi. Non \u00e8 un unico aggiornamento simultaneo: le cache possono continuare a usare la vecchia risposta finch\u00e9 il relativo TTL non scade.\n\n## DNS e HTTPS non sono la stessa cosa\n\nIl DNS aiuta a trovare un indirizzo; **non** scarica la pagina e, da solo, **non** cifra la connessione al sito. HTTPS protegge la comunicazione tra browser e sito dopo che il browser ha trovato dove collegarsi. Il DNS classico, inoltre, normalmente non cifra la richiesta DNS; esistono opzioni come **DNS over HTTPS (DoH)** e **DNS over TLS (DoT)** che cifrano quel tratto tra il dispositivo e il resolver. Questo non significa automaticamente che ogni parte della navigazione sia privata: dipende anche dagli altri servizi e soggetti coinvolti.\n\n## In breve\n\n**Nome del sito \u2192 ricerca DNS \u2192 indirizzo IP \u2192 connessione al server \u2192 pagina ricevuta.** Il DNS \u00e8 quindi il sistema di ricerca che permette di usare nomi comprensibili alle persone al posto di ricordare gli indirizzi numerici dei server."}], "grading": {"expectations": [{"passed": true, "evidence": "The output expands DNS as Domain Name System and explains that it maps a human-readable host such as www.example.com to IP addresses.", "text": "Defines DNS (Domain Name System) in plain language and correctly relates domain names to IP addresses."}, {"passed": true, "evidence": "The output walks through caches, recursive resolver, root/TLD/authoritative referrals, response caching, and the browser connection, defining terms such as TTL, TLS, and DNSSEC.", "text": "Explains the main name-resolution flow in a logically correct sequence, defining relevant technical terms and acronyms when first used."}, {"passed": true, "evidence": "It explicitly distinguishes DNS lookup from downloading the page and from HTTPS/TLS connection security.", "text": "Uses accessible language and concrete examples without implying DNS itself retrieves or secures the web page."}, {"passed": true, "evidence": "The explanation starts from entering a URL and ends with the browser receiving the page, with numbered steps and a summary.", "text": "Provides enough context for a beginner to understand the process rather than only listing components."}], "user_notes_summary": {"workarounds": [], "needs_review": [], "uncertainties": ["Subagent token and exact duration telemetry were not included in the available task results."]}, "claims": [], "summary": {"passed": 4, "pass_rate": 1.0, "total": 4, "failed": 0}, "execution_metrics": {"output_chars": 4965}}}, {"id": "eval-1-photosynthesis-explainer-with_skill", "prompt": "Puoi spiegarmi la fotosintesi in modo molto dettagliato ma semplice, partendo dalle basi e chiarendo i termini biologici?", "eval_id": 1, "outputs": [{"name": "answer.md", "type": "text", "content": "# La fotosintesi, dalle basi\n\n## L\u2019idea in breve\n\nLa **fotosintesi** \u00e8 il processo con cui piante, alghe e alcuni batteri catturano energia luminosa e la usano per costruire molecole organiche ricche di energia, soprattutto zuccheri, a partire da sostanze semplici: anidride carbonica e acqua. Nelle piante, avviene soprattutto nelle foglie.\n\nUna versione riassunta dell\u2019equazione \u00e8:\n\n**6 CO\u2082 + 6 H\u2082O + energia luminosa \u2192 C\u2086H\u2081\u2082O\u2086 + 6 O\u2082**\n\n- **CO\u2082** \u00e8 l\u2019anidride carbonica, un gas presente nell\u2019aria.\n- **H\u2082O** \u00e8 l\u2019acqua.\n- **C\u2086H\u2081\u2082O\u2086** \u00e8 la formula del glucosio, uno zucchero.\n- **O\u2082** \u00e8 l\u2019ossigeno molecolare, il gas che respiriamo.\n\nL\u2019equazione \u00e8 un riepilogo utile, non una descrizione di un singolo passaggio: la pianta non assembla una molecola di glucosio tutta in una volta. Prima converte la luce in energia chimica utilizzabile; poi usa quell\u2019energia per incorporare il carbonio della CO\u2082 in molecole organiche. Inoltre, uno dei primi prodotti utili \u00e8 una piccola molecola chiamata **G3P**, da cui la cellula pu\u00f2 ricavare glucosio e altri composti.\n\n## Prima di tutto: che cosa sono materia ed energia?\n\nUna pianta, come ogni organismo, \u00e8 fatta di **atomi**: per esempio carbonio (C), idrogeno (H) e ossigeno (O). Gli atomi si legano in **molecole**. La fotosintesi non crea materia dal nulla e non trasforma la luce in atomi: riorganizza gli atomi di molecole di partenza in molecole diverse.\n\nLa luce, invece, fornisce **energia**. La pianta la converte in energia chimica, che viene conservata temporaneamente in molecole come ATP e NADPH e poi incorporata nei legami delle molecole organiche. Perci\u00f2 \u00e8 utile tenere separate due domande:\n\n1. **Da dove viene la materia che forma gli zuccheri?** Principalmente dalla CO\u2082 dell\u2019aria e dall\u2019acqua.\n2. **Da dove viene l\u2019energia necessaria per costruirli?** Dalla luce solare.\n\nIl terreno fornisce acqua e sali minerali importanti, ma la maggior parte della massa secca di una pianta non viene dal terreno: il carbonio proviene soprattutto dalla CO\u2082.\n\n## Dove avviene nelle piante?\n\nLa fotosintesi avviene nei **cloroplasti**, organelli (strutture specializzate dentro alcune cellule) presenti nelle parti verdi della pianta. Le foglie sono particolarmente adatte: sono ampie e sottili, cos\u00ec possono intercettare luce e scambiare gas.\n\nAll\u2019interno di un cloroplasto troviamo:\n\n- **Tilacoidi**: membrane organizzate in sacchetti appiattiti. Qui avvengono le reazioni che catturano la luce.\n- **Grana**: pile di tilacoidi; \u201cgranum\u201d al singolare.\n- **Stroma**: il fluido che circonda i tilacoidi. Qui si svolge il ciclo di Calvin.\n- **Clorofilla**: un pigmento, cio\u00e8 una molecola che assorbe alcune lunghezze d\u2019onda della luce. Riflette o lascia passare in buona parte la luce verde, perci\u00f2 molte foglie ci appaiono verdi.\n\nLa foglia possiede anche piccoli pori chiamati **stomi** (singolare: stoma), che regolano gli scambi di gas. La CO\u2082 entra dagli stomi; l\u2019ossigeno prodotto pu\u00f2 uscire. Quando gli stomi si aprono, per\u00f2, pu\u00f2 uscire anche vapore acqueo: la pianta deve quindi bilanciare l\u2019ingresso di CO\u2082 con la perdita d\u2019acqua.\n\n## Le due fasi collegate\n\nPer imparare il processo, conviene dividerlo in due gruppi di reazioni. Non sono due attivit\u00e0 indipendenti: i prodotti della prima alimentano la seconda, e la seconda restituisce molecole che permettono alla prima di continuare.\n\n### 1. Le reazioni dipendenti dalla luce\n\nSi svolgono nelle **membrane dei tilacoidi** e richiedono luce. La clorofilla e altri pigmenti assorbono fotoni, cio\u00e8 pacchetti di energia luminosa. Questa energia porta alcuni **elettroni** (particelle subatomiche) a uno stato energetico pi\u00f9 alto.\n\nEcco la sequenza essenziale:\n\n1. **La luce eccita gli elettroni.** I pigmenti trasferiscono l\u2019energia assorbita ai centri di reazione di complessi proteici chiamati **fotosistemi**.\n2. **L\u2019acqua viene scissa per rimpiazzare elettroni persi.** Al **fotosistema II**, un complesso proteico usa energia luminosa per estrarre elettroni dall\u2019acqua. Da questa scissione derivano elettroni, protoni (H\u207a) e ossigeno. L\u2019ossigeno liberato come O\u2082 proviene dunque dall\u2019acqua.\n3. **Gli elettroni passano lungo una catena di trasporto.** Mentre si spostano attraverso proteine della membrana, la loro energia contribuisce a spostare protoni verso l\u2019interno dei tilacoidi. Si crea cos\u00ec un gradiente: pi\u00f9 protoni da un lato della membrana che dall\u2019altro.\n4. **La cellula produce ATP.** I protoni rifluiscono attraverso un enzima chiamato **ATP sintasi**. Come l\u2019acqua che scorre pu\u00f2 far girare una turbina, questo flusso permette all\u2019enzima di produrre **ATP** (adenosina trifosfato), una molecola che trasferisce energia utilizzabile.\n5. **Si forma anche NADPH.** La luce riporta gli elettroni a un livello energetico elevato nel **fotosistema I**. Alla fine gli elettroni, insieme a protoni, vengono trasferiti a **NADP\u207a**, che diventa **NADPH**. Il NADPH \u00e8 un trasportatore di elettroni ad alta energia: li porta alla fase successiva.\n\nQuindi, il risultato principale di questa fase \u00e8 la produzione di **ATP e NADPH**, che forniscono energia e potere riducente per costruire molecole organiche. Il termine **riducente** qui significa che il NADPH pu\u00f2 cedere elettroni, necessari per trasformare il carbonio della CO\u2082 in forme pi\u00f9 ricche di energia. Si libera anche O\u2082.\n\n### 2. Il ciclo di Calvin\n\nIl **ciclo di Calvin-Benson** si svolge nello **stroma** del cloroplasto. Non richiede che la luce colpisca direttamente i suoi passaggi chimici; per questo a volte \u00e8 chiamato, in modo un po\u2019 fuorviante, \u201cfase oscura\u201d. Non significa che avvenga solo di notte: dipende dall\u2019ATP e dal NADPH prodotti dalle reazioni luminose, quindi normalmente \u00e8 attivo quando la fotosintesi pu\u00f2 fornire queste molecole.\n\nIl ciclo procede in tre passaggi fondamentali:\n\n1. **Fissazione del carbonio.** Un enzima chiamato **Rubisco** lega la CO\u2082 a una molecola a cinque atomi di carbonio, il **RuBP**. \u201cFissare\u201d il carbonio significa incorporarlo in una molecola organica, invece di lasciarlo nella forma di CO\u2082.\n2. **Riduzione.** I composti ottenuti vengono trasformati usando ATP e NADPH. Si forma **G3P** (gliceraldeide-3-fosfato), uno zucchero a tre atomi di carbonio. Una parte del G3P pu\u00f2 uscire dal ciclo e servire alla cellula per costruire altri composti.\n3. **Rigenerazione.** La maggior parte del G3P viene riorganizzata, con un ulteriore consumo di ATP, per ricostruire il RuBP. Cos\u00ec il ciclo pu\u00f2 fissare altra CO\u2082.\n\nIl ciclo \u00e8 \u201cciclico\u201d proprio perch\u00e9 rigenera una delle molecole di partenza. Per ottenere una quantit\u00e0 netta pari a una molecola di G3P utilizzabile per altre sintesi, il ciclo deve fissare **3 CO\u2082** e consumare **9 ATP e 6 NADPH**. Due G3P possono poi contribuire alla formazione di uno zucchero a sei atomi di carbonio, come il glucosio; per questo la semplificazione riferita a 6 CO\u2082 corrisponde a costi maggiori.\n\n## Che cosa fa poi la pianta con gli zuccheri?\n\nIl G3P e gli zuccheri ricavati da esso hanno pi\u00f9 usi:\n\n- la pianta pu\u00f2 **respirarli**, liberando energia utilizzabile dalle cellule;\n- pu\u00f2 trasformarli in **amido**, una riserva di zuccheri;\n- pu\u00f2 produrre **saccarosio**, uno zucchero trasportabile dalla foglia ad altre parti della pianta;\n- pu\u00f2 usarli per costruire **cellulosa**, materiale strutturale delle pareti cellulari;\n- pu\u00f2 combinarli con sali minerali per produrre altre molecole necessarie alla crescita.\n\nQuindi la fotosintesi non serve semplicemente a \u201cfare cibo\u201d da mangiare subito: immagazzina energia e fornisce materia prima per crescita, riparazione e riserve.\n\n## Perch\u00e9 la velocit\u00e0 cambia?\n\nLa velocit\u00e0 della fotosintesi dipende da pi\u00f9 condizioni. Un **fattore limitante** \u00e8 una condizione che, quando scarseggia, rallenta il processo anche se gli altri fattori sono sufficienti.\n\n- **Luce:** poca luce pu\u00f2 ridurre le reazioni luminose. Aumentarla aiuta solo fino a un certo punto.\n- **CO\u2082:** se ne arriva poca alla foglia, il ciclo di Calvin ha meno carbonio da fissare. Gli stomi possono chiudersi per limitare la perdita d\u2019acqua, ma cos\u00ec riducono anche l\u2019ingresso di CO\u2082.\n- **Temperatura:** gli enzimi, come Rubisco, funzionano entro intervalli favorevoli. Temperature troppo basse rallentano le reazioni; temperature troppo alte possono danneggiare i processi e aumentare la perdita d\u2019acqua.\n- **Acqua:** \u00e8 una materia prima e la sua scarsit\u00e0 pu\u00f2 indurre la chiusura degli stomi, limitando la CO\u2082 disponibile.\n- **Sali minerali e stato della foglia:** servono a mantenere pigmenti, enzimi e strutture cellulari funzionanti.\n\nAlcune piante hanno adattamenti particolari per usare la CO\u2082 con maggiore efficienza in ambienti caldi o aridi: si parla, per esempio, di piante **C\u2084** e **CAM**. Sono varianti del modo di gestire la cattura del carbonio; non sono un diverso principio della fotosintesi.\n\n## Errori comuni da evitare\n\n- **\u201cLe piante prendono la maggior parte del loro peso dal terreno.\u201d** Non \u00e8 cos\u00ec: il carbonio dei loro composti organici proviene in gran parte dalla CO\u2082 atmosferica. Il terreno \u00e8 comunque essenziale per acqua e minerali.\n- **\u201cL\u2019ossigeno prodotto viene dalla CO\u2082.\u201d** L\u2019O\u2082 liberato durante la fotosintesi proviene dalla scissione dell\u2019acqua.\n- **\u201cLa fase oscura avviene soltanto di notte.\u201d** Il nome \u00e8 impreciso: il ciclo di Calvin non cattura direttamente fotoni, ma dipende dai prodotti delle reazioni luminose.\n- **\u201cLe piante fotosintetizzano e basta.\u201d** Le piante svolgono anche **respirazione cellulare**, un processo che usa molecole organiche e ossigeno per ricavare energia. La respirazione avviene sia di giorno sia di notte; di giorno, se la fotosintesi supera la respirazione, il bilancio netto comporta assorbimento di CO\u2082 e rilascio di O\u2082.\n- **\u201cSolo le piante fanno fotosintesi.\u201d** La fanno anche alghe e alcuni batteri, tra cui i cianobatteri. Gli animali, invece, non producono zuccheri mediante fotosintesi.\n\n## Il quadro finale\n\nPuoi ricordare la fotosintesi come una catena di trasformazioni:\n\n**luce \u2192 ATP e NADPH \u2192 carbonio della CO\u2082 incorporato in G3P e altri zuccheri**\n\nL\u2019acqua fornisce gli elettroni che alimentano il processo luminoso e dalla sua scissione deriva l\u2019ossigeno liberato. La CO\u2082 fornisce il carbonio che diventa parte delle molecole organiche. La luce fornisce l\u2019energia per rendere possibile la trasformazione.\n\nSu scala pi\u00f9 ampia, la fotosintesi sostiene gran parte delle catene alimentari, perch\u00e9 produce materia organica utilizzabile dagli organismi, e contribuisce all\u2019ossigeno presente nell\u2019atmosfera. \u00c8 dunque insieme un processo cellulare preciso e una trasformazione fondamentale per gli ecosistemi."}], "grading": {"expectations": [{"passed": true, "evidence": "The output explains light energy, water and CO2 as inputs, sugars and oxygen as outputs, and gives a simplified equation.", "text": "Explains what photosynthesis accomplishes in simple terms and establishes its basic inputs and outputs."}, {"passed": true, "evidence": "It defines terms such as chloroplast, thylakoid, stoma, chlorophyll, ATP, NADPH, RuBisCO and G3P when introducing them.", "text": "Clarifies key biological terms at first use while retaining standard technical vocabulary."}, {"passed": true, "evidence": "It distinguishes light-dependent reactions in thylakoid membranes from the Calvin cycle in the stroma, explaining how ATP and NADPH connect them.", "text": "Describes the main stages or roles accurately and connects them into a coherent explanation."}, {"passed": true, "evidence": "The output uses a factory/turbine-style analogy alongside precise caveats, and corrects misconceptions about soil mass, oxygen origin, dark reactions and plant respiration.", "text": "Uses concrete examples or analogies without relying on misleading simplifications."}], "user_notes_summary": {"workarounds": [], "needs_review": [], "uncertainties": ["Subagent token and exact duration telemetry were not included in the available task results."]}, "claims": [], "summary": {"passed": 4, "pass_rate": 1.0, "total": 4, "failed": 0}, "execution_metrics": {"output_chars": 10542}}}, {"id": "eval-1-photosynthesis-explainer-without_skill", "prompt": "Puoi spiegarmi la fotosintesi in modo molto dettagliato ma semplice, partendo dalle basi e chiarendo i termini biologici?", "eval_id": 1, "outputs": [{"name": "answer.md", "type": "text", "content": "# La fotosintesi, dalle basi\n\n## L\u2019idea essenziale\n\nLa **fotosintesi** \u00e8 il processo con cui piante, alghe e alcuni batteri usano l\u2019energia della luce per costruire sostanze organiche ricche di energia, soprattutto zuccheri, partendo da acqua e anidride carbonica. Nelle piante, la fotosintesi avviene soprattutto nelle foglie.\n\nIn parole semplici: la pianta prende **acqua** dal terreno e **anidride carbonica** dall\u2019aria, cattura **energia luminosa** e la usa per fabbricare zuccheri. Durante il processo libera **ossigeno**.\n\nL\u2019equazione riassuntiva pi\u00f9 nota \u00e8:\n\n**6 CO\u2082 + 6 H\u2082O + energia luminosa \u2192 C\u2086H\u2081\u2082O\u2086 + 6 O\u2082**\n\n- **CO\u2082** \u00e8 l\u2019anidride carbonica: un gas presente nell\u2019aria.\n- **H\u2082O** \u00e8 l\u2019acqua.\n- **C\u2086H\u2081\u2082O\u2086** \u00e8 la formula del glucosio, uno zucchero.\n- **O\u2082** \u00e8 l\u2019ossigeno molecolare che viene liberato nell\u2019aria.\n\nQuesta equazione \u00e8 un riassunto: la fotosintesi non avviene in un solo passaggio e il glucosio non viene assemblato tutto in una volta. Si formano prima molecole zuccherine pi\u00f9 piccole, che la cellula pu\u00f2 poi usare per costruire glucosio e altri composti.\n\n## Perch\u00e9 la pianta ha bisogno di fare fotosintesi?\n\nLa luce \u00e8 energia, ma la pianta non pu\u00f2 usare direttamente la luce per costruire ogni sua parte. Con la fotosintesi la trasforma in **energia chimica**, cio\u00e8 energia conservata nei legami delle molecole organiche.\n\nGli zuccheri servono alla pianta per:\n\n1. **Ricavare energia utilizzabile.** La pianta pu\u00f2 demolire gli zuccheri nella respirazione cellulare.\n2. **Costruire materiali.** Dal carbonio degli zuccheri ricava, tra le altre cose, cellulosa per le pareti cellulari e sostanze di riserva come l\u2019amido.\n3. **Crescere e ripararsi.** Gli zuccheri forniscono sia materia prima sia energia per costruire nuove cellule.\n\nLa fotosintesi, quindi, non crea materia dal nulla: gli atomi di carbonio provengono principalmente dalla CO\u2082, mentre l\u2019acqua fornisce idrogeno e contribuisce agli altri passaggi. La luce fornisce energia, non atomi.\n\n## Dove avviene: dalla foglia al cloroplasto\n\nLe foglie sono adatte a catturare la luce: sono generalmente larghe e sottili. La CO\u2082 entra soprattutto attraverso piccole aperture chiamate **stomi**. L\u2019acqua raggiunge le foglie dalle radici attraverso i vasi della pianta; una parte dell\u2019acqua pu\u00f2 uscire dagli stomi come vapore.\n\nDentro molte cellule vegetali si trovano i **cloroplasti**, gli organelli in cui avviene la fotosintesi. Un organello \u00e8 una struttura specializzata all\u2019interno della cellula, con un compito particolare.\n\nNel cloroplasto troviamo due zone importanti:\n\n- **Tilacoidi:** sacchetti appiattiti la cui membrana contiene clorofilla e altri componenti che catturano la luce. I tilacoidi sono spesso impilati; le pile sono dette **grana**.\n- **Stroma:** il fluido che circonda i tilacoidi. Qui avviene la fase che incorpora il carbonio della CO\u2082 nelle molecole organiche.\n\nLa **clorofilla** \u00e8 un pigmento, cio\u00e8 una molecola che assorbe alcune lunghezze d\u2019onda della luce. Assorbe soprattutto luce blu e rossa e riflette pi\u00f9 luce verde: per questo molte foglie ci appaiono verdi. Anche altri pigmenti aiutano a catturare la luce.\n\n## Le due fasi principali\n\nPer studiare il processo, lo si divide in due gruppi di reazioni. Sono collegate: la prima prepara molecole energetiche che la seconda consuma.\n\n### 1. Reazioni dipendenti dalla luce\n\nSi svolgono nelle **membrane dei tilacoidi** e richiedono luce. La loro funzione \u00e8 convertire l\u2019energia luminosa in forme di energia chimica utilizzabili nella fase successiva: **ATP** e **NADPH**.\n\n- **ATP** \u00e8 una molecola che immagazzina e trasferisce energia chimica, un po\u2019 come una piccola batteria ricaricabile della cellula.\n- **NADPH** \u00e8 una molecola che trasporta elettroni ad alta energia e idrogeno; pu\u00f2 essere immaginata come un vettore di potere riducente, utile per costruire molecole.\n\nEcco, semplificati, i passaggi:\n\n1. La clorofilla assorbe la luce. L\u2019energia luminosa porta alcuni elettroni a uno stato energetico pi\u00f9 alto.\n2. Gli elettroni passano attraverso una serie di proteine nella membrana, chiamata **catena di trasporto degli elettroni**. Mentre passano, la loro energia aiuta a spostare protoni (particelle con carica positiva) da un lato della membrana all\u2019altro.\n3. Si crea cos\u00ec un **gradiente di protoni**: una differenza nella quantit\u00e0 di protoni tra i due lati. Quando i protoni tornano attraverso una proteina chiamata **ATP sintasi**, questa usa il flusso per produrre ATP. Il meccanismo \u00e8 simile a una turbina mossa da un flusso, anche se avviene su scala molecolare.\n4. La luce viene assorbita nuovamente e gli elettroni vengono usati per formare NADPH.\n5. Gli elettroni persi all\u2019inizio vengono rimpiazzati dividendo molecole d\u2019acqua. Questo passaggio, chiamato **fotolisi dell\u2019acqua**, produce elettroni, protoni e ossigeno. L\u2019ossigeno si combina in O\u2082 e viene rilasciato.\n\nUn dettaglio importante: **l\u2019ossigeno liberato dalla fotosintesi proviene dall\u2019acqua, non dalla CO\u2082**. La CO\u2082 serve invece come fonte del carbonio che verr\u00e0 incorporato negli zuccheri.\n\nIn sintesi, le reazioni dipendenti dalla luce usano luce e acqua e producono **ossigeno, ATP e NADPH**.\n\n### 2. Ciclo di Calvin: incorporare il carbonio\n\nIl **ciclo di Calvin** avviene nello stroma del cloroplasto. Non usa la luce direttamente come reagente, ma dipende dall\u2019ATP e dal NADPH prodotti nelle reazioni luminose. Per questo \u00e8 talvolta chiamato \u201cfase indipendente dalla luce\u201d; il nome non significa che avvenga solo al buio: nella pianta attiva, le due fasi sono normalmente coordinate.\n\nIl suo compito \u00e8 incorporare il carbonio della CO\u2082 in molecole organiche. I passaggi fondamentali sono:\n\n1. **Fissazione del carbonio.** Un enzima chiamato **RuBisCO** unisce la CO\u2082 a una molecola a cinque atomi di carbonio, chiamata **RuBP**. \u201cFissare\u201d il carbonio significa inserirlo in una molecola organica, invece di lasciarlo nella forma di CO\u2082.\n2. **Formazione di molecole pi\u00f9 ricche di energia.** I prodotti vengono trasformati usando ATP e NADPH. Si ottiene una molecola zuccherina a tre atomi di carbonio chiamata **G3P** (gliceraldeide-3-fosfato).\n3. **Uscita di una parte del prodotto.** Una piccola parte del G3P pu\u00f2 essere usata per costruire glucosio e altri composti organici.\n4. **Rigenerazione.** La maggior parte del G3P viene riorganizzata, usando altra energia, per ricostruire RuBP. Cos\u00ec il ciclo pu\u00f2 ricominciare.\n\nIl G3P \u00e8 quindi un prodotto diretto importante del ciclo, mentre il glucosio pu\u00f2 essere costruito a partire da queste molecole. Per ottenere il materiale necessario a una molecola di glucosio servono, in termini netti, sei molecole di CO\u2082 e l\u2019energia chimica prodotta dalle reazioni luminose.\n\n## Come collaborano le due fasi\n\nUn paragone utile \u00e8 quello di una piccola fabbrica:\n\n- Le reazioni dipendenti dalla luce sono il reparto che carica le \u201cbatterie\u201d ATP e prepara il NADPH; come risultato collaterale utile per gli organismi, libera ossigeno dall\u2019acqua.\n- Il ciclo di Calvin \u00e8 il reparto che usa ATP e NADPH per incorporare il carbonio della CO\u2082 e costruire molecole zuccherine.\n\nLe molecole ATP e NADPH passano dalle reazioni luminose al ciclo di Calvin. Dopo aver ceduto energia ed elettroni, tornano in forme meno energetiche che possono essere ricaricate. \u00c8 un ciclo di scambio, non una scorta infinita.\n\n## Che cosa succede agli zuccheri?\n\nLa pianta non produce zucchero soltanto per \u201cnutrire\u201d altri organismi. Lo usa per s\u00e9. Pu\u00f2:\n\n- consumarlo nella **respirazione cellulare**, che libera energia utilizzabile;\n- trasformarlo in **amido**, una forma di riserva;\n- usarlo per produrre **cellulosa**, che d\u00e0 sostegno alle pareti delle cellule vegetali;\n- convertirlo, insieme ad altri nutrienti, in grassi, proteine e molte altre sostanze.\n\n**Fotosintesi e respirazione cellulare non sono la stessa cosa.** La fotosintesi immagazzina energia chimica producendo molecole organiche; la respirazione cellulare ricava energia utilizzabile demolendo molecole organiche. Le piante fanno respirazione cellulare sia di giorno sia di notte. La fotosintesi, invece, richiede una fonte di luce per la fase luminosa.\n\n## Che cosa pu\u00f2 influenzare la velocit\u00e0 della fotosintesi?\n\nLa fotosintesi non aumenta senza limite quando aumenta un solo fattore. La velocit\u00e0 dipende da pi\u00f9 condizioni:\n\n- **Intensit\u00e0 della luce:** in generale, pi\u00f9 luce permette pi\u00f9 reazioni fino a un certo punto; poi altri fattori diventano limitanti.\n- **Disponibilit\u00e0 di CO\u2082:** se la CO\u2082 scarseggia, il ciclo di Calvin ha meno materia prima.\n- **Temperatura:** gli enzimi funzionano meglio entro un intervallo adatto. Temperature troppo basse rallentano le reazioni, mentre temperature troppo alte possono danneggiare i processi cellulari.\n- **Acqua:** \u00e8 una materia prima e serve anche a mantenere la pianta in buone condizioni. In caso di siccit\u00e0, la pianta pu\u00f2 chiudere gli stomi per ridurre la perdita d\u2019acqua; cos\u00ec per\u00f2 entra meno CO\u2082.\n- **Stato della foglia e nutrienti:** una foglia danneggiata o carente di elementi necessari pu\u00f2 fotosintetizzare meno.\n\nUna regola utile \u00e8 il **fattore limitante**: la velocit\u00e0 del processo \u00e8 frenata dalla risorsa o condizione che, in quel momento, \u00e8 pi\u00f9 insufficiente.\n\n## Una nota sulle diverse piante\n\nLa descrizione precedente rappresenta il percorso pi\u00f9 comune, chiamato **fotosintesi C3**. Alcune piante hanno adattamenti che aiutano a gestire caldo, luce intensa o scarsit\u00e0 d\u2019acqua:\n\n- Le piante **C4** concentrano la CO\u2082 vicino all\u2019enzima RuBisCO, riducendo alcune perdite di efficienza in condizioni calde e luminose.\n- Le piante **CAM** aprono gli stomi soprattutto di notte, immagazzinano temporaneamente carbonio e lo usano di giorno. Questo riduce la perdita d\u2019acqua; \u00e8 una strategia tipica di molte piante succulente.\n\nQuesti adattamenti modificano il modo di raccogliere e concentrare la CO\u2082, ma non cambiano l\u2019idea generale: l\u2019energia luminosa viene usata per costruire materia organica a partire dal carbonio inorganico.\n\n## Termini biologici da ricordare\n\n- **Autotrofo:** organismo capace di produrre molecole organiche partendo da sostanze inorganiche, usando una fonte di energia. Molte piante sono fotoautotrofe.\n- **Pigmento:** molecola che assorbe alcune componenti della luce; la clorofilla \u00e8 un pigmento fotosintetico.\n- **Organello:** struttura specializzata dentro una cellula, come il cloroplasto.\n- **Enzima:** molecola, di solito una proteina, che accelera una reazione chimica senza essere consumata nel processo.\n- **Elettrone:** particella con carica negativa; nella fotosintesi, il suo trasferimento permette di convertire energia e costruire molecole.\n- **Protone:** particella con carica positiva; il suo accumulo ai due lati della membrana contribuisce alla produzione di ATP.\n- **Ossidazione e riduzione:** due processi accoppiati in cui vengono trasferiti elettroni. In termini molto semplici, ossidazione significa perdere elettroni e riduzione significa acquistarli.\n- **Fissazione del carbonio:** incorporazione del carbonio della CO\u2082 in molecole organiche.\n- **Stoma (plurale: stomi):** apertura della foglia che regola gli scambi di gas e la perdita di vapore acqueo.\n\n## Riassunto finale\n\nLa pianta cattura la luce con i pigmenti nei tilacoidi del cloroplasto. Nelle reazioni luminose usa l\u2019acqua, libera ossigeno e produce ATP e NADPH. Nel ciclo di Calvin, nello stroma, usa ATP e NADPH per incorporare la CO\u2082 in molecole organiche come il G3P, da cui pu\u00f2 ricavare glucosio e altri materiali. In questo modo trasforma l\u2019energia della luce in energia chimica e contribuisce a fornire ossigeno e materia organica agli ecosistemi."}], "grading": {"expectations": [{"passed": true, "evidence": "The output explains light energy, water and CO2 as inputs, sugars and oxygen as outputs, and gives a simplified equation.", "text": "Explains what photosynthesis accomplishes in simple terms and establishes its basic inputs and outputs."}, {"passed": true, "evidence": "It defines terms such as chloroplast, thylakoid, stoma, chlorophyll, ATP, NADPH, RuBisCO and G3P when introducing them.", "text": "Clarifies key biological terms at first use while retaining standard technical vocabulary."}, {"passed": true, "evidence": "It distinguishes light-dependent reactions in thylakoid membranes from the Calvin cycle in the stroma, explaining how ATP and NADPH connect them.", "text": "Describes the main stages or roles accurately and connects them into a coherent explanation."}, {"passed": true, "evidence": "The output uses a factory/turbine-style analogy alongside precise caveats, and corrects misconceptions about soil mass, oxygen origin, dark reactions and plant respiration.", "text": "Uses concrete examples or analogies without relying on misleading simplifications."}], "user_notes_summary": {"workarounds": [], "needs_review": [], "uncertainties": ["Subagent token and exact duration telemetry were not included in the available task results."]}, "claims": [], "summary": {"passed": 4, "pass_rate": 1.0, "total": 4, "failed": 0}, "execution_metrics": {"output_chars": 11561}}}, {"id": "eval-2-correlation-causation-explainer-with_skill", "prompt": "Spiegami la differenza tra correlazione e causalit\u00e0, con esempi e gli errori pi\u00f9 comuni.", "eval_id": 2, "outputs": [{"name": "answer.md", "type": "text", "content": "# Correlazione e causalit\u00e0: qual \u00e8 la differenza?\n\nPer capire la differenza, partiamo da due domande diverse:\n\n- **Correlazione:** due fenomeni tendono a variare insieme?\n- **Causalit\u00e0:** un cambiamento in un fenomeno produce, almeno in parte, un cambiamento nell\u2019altro?\n\nSono domande collegate, ma non equivalenti. Osservare che due cose compaiono insieme pu\u00f2 suggerire un\u2019ipotesi causale; da solo, per\u00f2, non dimostra che una provochi l\u2019altra.\n\n## Che cosa significa correlazione\n\nDue variabili sono correlate quando i loro valori mostrano un\u2019associazione: sapere qualcosa dell\u2019una aiuta, almeno in una certa misura, a prevedere l\u2019altra.\n\n- **Correlazione positiva:** al crescere di una variabile, tende a crescere anche l\u2019altra. Per esempio, in genere, pi\u00f9 ore si dedica allo studio, pi\u00f9 alto tende a essere il punteggio a un esame.\n- **Correlazione negativa:** al crescere di una variabile, l\u2019altra tende a diminuire. Per esempio, pi\u00f9 ci si allontana da una sorgente sonora, pi\u00f9 basso tende a essere il volume percepito.\n- **Correlazione nulla o debole:** non emerge un\u2019associazione lineare chiara. Questo non esclude necessariamente ogni tipo di relazione: potrebbe esserci, per esempio, una relazione curva o pi\u00f9 complessa.\n\nPer due variabili numeriche si usa spesso il **coefficiente di correlazione di Pearson**, indicato con *r*: varia da \u22121 a +1. Un valore vicino a +1 indica una forte associazione lineare positiva; vicino a \u22121 una forte associazione lineare negativa; vicino a 0 poca o nessuna associazione **lineare**. Il coefficiente descrive un\u2019associazione nei dati: non indica, da solo, che cosa causi che cosa.\n\n## Che cosa significa causalit\u00e0\n\nDire che **X causa Y** significa che cambiare X, mantenendo appropriato il confronto, cambierebbe Y. In statistica causale, l\u2019idea si esprime spesso confrontando due scenari ipotetici per la stessa unit\u00e0: il risultato con l\u2019intervento e il risultato senza. Poich\u00e9 non possiamo osservare contemporaneamente entrambi gli scenari per la stessa persona, servono metodi e assunzioni per stimare la differenza.\n\nPer esempio, chiedersi se un corso di recupero migliori i voti non equivale a chiedersi se chi frequenta il corso abbia voti diversi da chi non lo frequenta. Gli studenti che scelgono di seguirlo potrebbero gi\u00e0 avere voti pi\u00f9 bassi, pi\u00f9 motivazione o maggiore supporto: occorre distinguere l\u2019effetto del corso da queste differenze.\n\n## Esempio: gelati e annegamenti\n\nNei mesi caldi si osservano spesso pi\u00f9 vendite di gelato e pi\u00f9 annegamenti. Le due quantit\u00e0 sono quindi correlate, ma sarebbe sbagliato concludere che mangiare gelato provochi annegamenti.\n\nUna spiegazione plausibile \u00e8 una **terza variabile**, la temperatura o la stagione: quando fa caldo, pi\u00f9 persone comprano gelati e pi\u00f9 persone nuotano. La maggiore esposizione all\u2019acqua pu\u00f2 aumentare il rischio di annegamento. In forma semplificata:\n\n**caldo/estate \u2192 pi\u00f9 vendite di gelato**  \n**caldo/estate \u2192 pi\u00f9 persone in acqua \u2192 pi\u00f9 annegamenti**\n\nIl legame osservato tra gelati e annegamenti non dimostra un nesso causale tra i due.\n\n## Quando la correlazione \u00e8 utile, e che cosa non basta a dimostrare\n\nLa correlazione pu\u00f2 essere utile per individuare schemi, fare previsioni e generare ipotesi. Se un indicatore \u00e8 associato a un esito, pu\u00f2 aiutare a prevederlo anche senza esserne la causa. Ma una previsione accurata non risponde automaticamente alla domanda \u00abche cosa succederebbe se intervenissimo?\u00bb. Per esempio, un barometro pu\u00f2 aiutare a prevedere un cambiamento del tempo; non \u00e8 il barometro a causarlo.\n\nPer sostenere una conclusione causale, in genere bisogna valutare almeno:\n\n1. **Ordine temporale:** la presunta causa deve precedere l\u2019effetto. Se l\u2019ordine non \u00e8 chiaro, la causalit\u00e0 inversa \u00e8 possibile.\n2. **Cause comuni e confondenti:** una variabile che influenza sia X sia Y pu\u00f2 creare o alterare l\u2019associazione osservata.\n3. **Selezione e misurazione:** chi entra nei dati e come si misurano le variabili possono distorcere il risultato.\n4. **Spiegazioni alternative e meccanismi:** occorre chiedersi se altre ipotesi plausibili spiegano i dati e se la relazione proposta ha senso nel contesto.\n5. **Disegno dello studio e assunzioni:** non basta applicare una formula; conta come sono stati raccolti i dati e quali ipotesi si fanno.\n\nUn **esperimento randomizzato**, quando \u00e8 etico e praticabile, assegna casualmente i partecipanti a un intervento o a un confronto. La randomizzazione tende a rendere i gruppi comparabili anche rispetto a fattori non osservati, aiutando a stimare l\u2019effetto dell\u2019intervento. Non \u00e8 sempre possibile o etico sperimentare: in quel caso si possono usare studi osservazionali e metodi causali, ma occorre dichiararne le assunzioni e considerare i possibili confondenti. Nessun metodo elimina automaticamente ogni incertezza.\n\n## Errori comuni\n\n- **\u00abCorrelazione significa causalit\u00e0\u00bb.** Due variabili che si muovono insieme non provano che una produca l\u2019altra.\n- **Ignorare una causa comune.** Il caldo pu\u00f2 aumentare sia le vendite di gelato sia le nuotate: senza considerarlo, si attribuisce al gelato un\u2019associazione che ha un\u2019altra spiegazione.\n- **Scambiare causa ed effetto.** Se l\u2019uso di un servizio \u00e8 associato a un problema, il problema potrebbe spingere le persone a usare il servizio, anzich\u00e9 il contrario. L\u2019associazione, da sola, non stabilisce la direzione.\n- **Confondere \u201cprima\u201d con \u201ca causa di\u201d.** Che Y venga dopo X \u00e8 necessario per una causa diretta, ma non \u00e8 sufficiente: potrebbe esserci una terza variabile o una coincidenza.\n- **Pensare che \u201ccorrelazione non implica causalit\u00e0\u201d significhi \u201cla correlazione non conta\u201d.** La correlazione pu\u00f2 essere un indizio importante e motivare ulteriori indagini; semplicemente, non \u00e8 una prova conclusiva di causalit\u00e0.\n- **Interpretare una correlazione vicina a zero come assenza di qualsiasi relazione.** Pearson misura soprattutto associazioni lineari: una relazione a U, per esempio, pu\u00f2 avere correlazione lineare bassa pur essendo molto regolare.\n- **Generalizzare troppo dai risultati.** Un\u2019associazione osservata in un gruppo, in un luogo o in un periodo potrebbe non valere altrove. Inoltre, un\u2019associazione tra gruppi non descrive necessariamente le relazioni tra individui: passare dal livello del gruppo a quello individuale pu\u00f2 portare alla **fallacia ecologica**.\n- **Cercare molte associazioni e riportare solo quelle sorprendenti.** Se si testano moltissime coppie di variabili, alcune sembreranno associate per caso; \u00e8 importante considerare quante analisi sono state tentate e cercare conferme indipendenti.\n\n## Un metodo rapido per ragionare\n\nQuando leggi \u00abX \u00e8 associato a Y\u00bb, chiediti:\n\n1. Si parla di una correlazione osservata o di un effetto causale stimato?\n2. X accade prima di Y? Potrebbe essere vero anche il contrario?\n3. Una terza variabile potrebbe influenzare entrambi?\n4. Chi \u00e8 stato incluso nello studio e come sono state misurate le variabili?\n5. Quale disegno o metodo sostiene l\u2019interpretazione causale, e quali assunzioni richiede?\n\n**In breve:** la correlazione descrive come due variabili si associano nei dati; la causalit\u00e0 riguarda che cosa cambierebbe in un esito se intervenissimo sulla presunta causa. La prima pu\u00f2 suggerire la seconda, ma per concludere che c\u2019\u00e8 un effetto causale servono un ragionamento e prove pi\u00f9 forti."}], "grading": {"expectations": [{"passed": true, "evidence": "The output opens by contrasting variables moving together with one change producing another.", "text": "Defines and contrasts correlation and causation in beginner-friendly language."}, {"passed": true, "evidence": "It uses the ice-cream/drowning example and explains heat/season as a common cause; it also discusses reverse causality.", "text": "Uses examples to show that correlation alone does not establish causality and explains at least one alternative explanation, such as a confounding factor or reverse causality."}, {"passed": true, "evidence": "It defines confounders and Pearson correlation, explains study design and lists errors including causal inference from association, reverse causality and ecological fallacy.", "text": "Explains relevant technical terms at first use and addresses common reasoning errors."}, {"passed": true, "evidence": "It repeatedly states that association alone is not causal proof and qualifies causal claims by study design and assumptions.", "text": "Keeps the explanation logically accurate and does not claim that correlation proves causality."}], "user_notes_summary": {"workarounds": [], "needs_review": [], "uncertainties": ["Subagent token and exact duration telemetry were not included in the available task results."]}, "claims": [], "summary": {"passed": 4, "pass_rate": 1.0, "total": 4, "failed": 0}, "execution_metrics": {"output_chars": 7304}}}, {"id": "eval-2-correlation-causation-explainer-without_skill", "prompt": "Spiegami la differenza tra correlazione e causalit\u00e0, con esempi e gli errori pi\u00f9 comuni.", "eval_id": 2, "outputs": [{"name": "answer.md", "type": "text", "content": "# Correlazione e causalit\u00e0\n\n**Correlazione** significa che due fenomeni variano insieme: quando uno cambia, l\u2019altro tende a cambiare. **Causalit\u00e0** significa invece che una variazione in un fenomeno contribuisce a provocare una variazione nell\u2019altro.\n\nPer esempio, nei mesi estivi aumentano sia le vendite di gelato sia gli annegamenti. Sono correlati, ma non \u00e8 ragionevole concludere che il gelato causi gli annegamenti. Una possibile spiegazione \u00e8 una **terza variabile**, la temperatura: col caldo si compra pi\u00f9 gelato e si fa pi\u00f9 spesso il bagno. La temperatura pu\u00f2 influenzare entrambi i fenomeni.\n\n## Un esempio di possibile causalit\u00e0\n\nSe un esperimento assegna casualmente alcune persone a un programma di attivit\u00e0 fisica e altre a un gruppo di confronto, poi misura la pressione sanguigna, una differenza tra i gruppi pu\u00f2 fornire evidenza che il programma abbia avuto un effetto. L\u2019assegnazione casuale aiuta a rendere simili i gruppi anche rispetto a fattori che non abbiamo misurato. Non basta comunque osservare due variabili insieme: bisogna valutare il disegno dello studio, le misure e le spiegazioni alternative.\n\n## Errori comuni\n\n1. **Concludere che una correlazione provi una causa.** Due fenomeni possono muoversi insieme per caso o per un\u2019altra ragione.\n2. **Ignorare una causa comune.** Come nell\u2019esempio del caldo, una variabile non considerata pu\u00f2 influenzare entrambe.\n3. **Confondere la direzione causa-effetto.** Se chi dorme poco beve pi\u00f9 caff\u00e8, non \u00e8 automatico che il caff\u00e8 sia la causa del sonno scarso: potrebbe essere il sonno scarso a spingere a bere caff\u00e8, oppure potrebbero agire entrambe le direzioni.\n4. **Dimenticare il caso o la selezione dei dati.** Una relazione pu\u00f2 emergere per coincidenza, oppure perch\u00e9 si osserva solo un gruppo selezionato. Cercare molte correlazioni e riportare solo quelle \u201cinteressanti\u201d aumenta il rischio di falsi risultati.\n5. **Pensare che l\u2019assenza di correlazione escluda sempre un effetto causale.** L\u2019effetto potrebbe essere non lineare, riguardare solo alcuni gruppi oppure essere mascherato da effetti diversi che si compensano.\n\n## Come ragionare\n\nChiediti: **quale altro fattore potrebbe spiegare questa relazione?** La causa potrebbe agire al contrario? I dati sono stati raccolti in modo da ridurre le spiegazioni alternative? Un esperimento ben progettato, quando possibile ed etico, offre evidenze pi\u00f9 forti; negli studi osservazionali servono metodi e assunzioni esplicite, e le conclusioni vanno formulate con cautela.\n\nIn breve: **la correlazione descrive un\u2019associazione; la causalit\u00e0 sostiene che un fenomeno contribuisce a produrne un altro. La prima, da sola, non dimostra la seconda.**"}], "grading": {"expectations": [{"passed": true, "evidence": "The output opens by contrasting variables moving together with one change producing another.", "text": "Defines and contrasts correlation and causation in beginner-friendly language."}, {"passed": true, "evidence": "It uses the ice-cream/drowning example and explains heat/season as a common cause; it also discusses reverse causality.", "text": "Uses examples to show that correlation alone does not establish causality and explains at least one alternative explanation, such as a confounding factor or reverse causality."}, {"passed": true, "evidence": "It defines confounders and Pearson correlation, explains study design and lists errors including causal inference from association, reverse causality and ecological fallacy.", "text": "Explains relevant technical terms at first use and addresses common reasoning errors."}, {"passed": true, "evidence": "It repeatedly states that association alone is not causal proof and qualifies causal claims by study design and assumptions.", "text": "Keeps the explanation logically accurate and does not claim that correlation proves causality."}], "user_notes_summary": {"workarounds": [], "needs_review": [], "uncertainties": ["Subagent token and exact duration telemetry were not included in the available task results."]}, "claims": [], "summary": {"passed": 4, "pass_rate": 1.0, "total": 4, "failed": 0}, "execution_metrics": {"output_chars": 2674}}}], "previous_feedback": {}, "previous_outputs": {}, "benchmark": {"metadata": {"skill_name": "teacher", "skill_path": "C:\\Users\\MartinaBruni\\.agents\\skills\\teacher", "executor_model": "<model-name>", "analyzer_model": "<model-name>", "timestamp": "2026-12-03T09:52:32Z", "evals_run": [0, 1, 2], "runs_per_configuration": 3}, "runs": [{"eval_id": 0, "configuration": "with_skill", "run_number": 1, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 0.0, "tokens": 8206, "tool_calls": 0, "errors": 0}, "expectations": [{"passed": true, "evidence": "The output expands DNS as Domain Name System and explains that it maps a human-readable host such as www.example.com to IP addresses.", "text": "Defines DNS (Domain Name System) in plain language and correctly relates domain names to IP addresses."}, {"passed": true, "evidence": "The output walks through caches, recursive resolver, root/TLD/authoritative referrals, response caching, and the browser connection, defining terms such as TTL, TLS, and DNSSEC.", "text": "Explains the main name-resolution flow in a logically correct sequence, defining relevant technical terms and acronyms when first used."}, {"passed": true, "evidence": "It explicitly distinguishes DNS lookup from downloading the page and from HTTPS/TLS connection security.", "text": "Uses accessible language and concrete examples without implying DNS itself retrieves or secures the web page."}, {"passed": true, "evidence": "The explanation starts from entering a URL and ends with the browser receiving the page, with numbered steps and a summary.", "text": "Provides enough context for a beginner to understand the process rather than only listing components."}], "notes": ["Subagent token and exact duration telemetry were not included in the available task results."]}, {"eval_id": 1, "configuration": "with_skill", "run_number": 1, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 0.0, "tokens": 10542, "tool_calls": 0, "errors": 0}, "expectations": [{"passed": true, "evidence": "The output explains light energy, water and CO2 as inputs, sugars and oxygen as outputs, and gives a simplified equation.", "text": "Explains what photosynthesis accomplishes in simple terms and establishes its basic inputs and outputs."}, {"passed": true, "evidence": "It defines terms such as chloroplast, thylakoid, stoma, chlorophyll, ATP, NADPH, RuBisCO and G3P when introducing them.", "text": "Clarifies key biological terms at first use while retaining standard technical vocabulary."}, {"passed": true, "evidence": "It distinguishes light-dependent reactions in thylakoid membranes from the Calvin cycle in the stroma, explaining how ATP and NADPH connect them.", "text": "Describes the main stages or roles accurately and connects them into a coherent explanation."}, {"passed": true, "evidence": "The output uses a factory/turbine-style analogy alongside precise caveats, and corrects misconceptions about soil mass, oxygen origin, dark reactions and plant respiration.", "text": "Uses concrete examples or analogies without relying on misleading simplifications."}], "notes": ["Subagent token and exact duration telemetry were not included in the available task results."]}, {"eval_id": 2, "configuration": "with_skill", "run_number": 1, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 0.0, "tokens": 7304, "tool_calls": 0, "errors": 0}, "expectations": [{"passed": true, "evidence": "The output opens by contrasting variables moving together with one change producing another.", "text": "Defines and contrasts correlation and causation in beginner-friendly language."}, {"passed": true, "evidence": "It uses the ice-cream/drowning example and explains heat/season as a common cause; it also discusses reverse causality.", "text": "Uses examples to show that correlation alone does not establish causality and explains at least one alternative explanation, such as a confounding factor or reverse causality."}, {"passed": true, "evidence": "It defines confounders and Pearson correlation, explains study design and lists errors including causal inference from association, reverse causality and ecological fallacy.", "text": "Explains relevant technical terms at first use and addresses common reasoning errors."}, {"passed": true, "evidence": "It repeatedly states that association alone is not causal proof and qualifies causal claims by study design and assumptions.", "text": "Keeps the explanation logically accurate and does not claim that correlation proves causality."}], "notes": ["Subagent token and exact duration telemetry were not included in the available task results."]}, {"eval_id": 0, "configuration": "without_skill", "run_number": 1, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 0.0, "tokens": 4965, "tool_calls": 0, "errors": 0}, "expectations": [{"passed": true, "evidence": "The output expands DNS as Domain Name System and explains that it maps a human-readable host such as www.example.com to IP addresses.", "text": "Defines DNS (Domain Name System) in plain language and correctly relates domain names to IP addresses."}, {"passed": true, "evidence": "The output walks through caches, recursive resolver, root/TLD/authoritative referrals, response caching, and the browser connection, defining terms such as TTL, TLS, and DNSSEC.", "text": "Explains the main name-resolution flow in a logically correct sequence, defining relevant technical terms and acronyms when first used."}, {"passed": true, "evidence": "It explicitly distinguishes DNS lookup from downloading the page and from HTTPS/TLS connection security.", "text": "Uses accessible language and concrete examples without implying DNS itself retrieves or secures the web page."}, {"passed": true, "evidence": "The explanation starts from entering a URL and ends with the browser receiving the page, with numbered steps and a summary.", "text": "Provides enough context for a beginner to understand the process rather than only listing components."}], "notes": ["Subagent token and exact duration telemetry were not included in the available task results."]}, {"eval_id": 1, "configuration": "without_skill", "run_number": 1, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 0.0, "tokens": 11561, "tool_calls": 0, "errors": 0}, "expectations": [{"passed": true, "evidence": "The output explains light energy, water and CO2 as inputs, sugars and oxygen as outputs, and gives a simplified equation.", "text": "Explains what photosynthesis accomplishes in simple terms and establishes its basic inputs and outputs."}, {"passed": true, "evidence": "It defines terms such as chloroplast, thylakoid, stoma, chlorophyll, ATP, NADPH, RuBisCO and G3P when introducing them.", "text": "Clarifies key biological terms at first use while retaining standard technical vocabulary."}, {"passed": true, "evidence": "It distinguishes light-dependent reactions in thylakoid membranes from the Calvin cycle in the stroma, explaining how ATP and NADPH connect them.", "text": "Describes the main stages or roles accurately and connects them into a coherent explanation."}, {"passed": true, "evidence": "The output uses a factory/turbine-style analogy alongside precise caveats, and corrects misconceptions about soil mass, oxygen origin, dark reactions and plant respiration.", "text": "Uses concrete examples or analogies without relying on misleading simplifications."}], "notes": ["Subagent token and exact duration telemetry were not included in the available task results."]}, {"eval_id": 2, "configuration": "without_skill", "run_number": 1, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 0.0, "tokens": 2674, "tool_calls": 0, "errors": 0}, "expectations": [{"passed": true, "evidence": "The output opens by contrasting variables moving together with one change producing another.", "text": "Defines and contrasts correlation and causation in beginner-friendly language."}, {"passed": true, "evidence": "It uses the ice-cream/drowning example and explains heat/season as a common cause; it also discusses reverse causality.", "text": "Uses examples to show that correlation alone does not establish causality and explains at least one alternative explanation, such as a confounding factor or reverse causality."}, {"passed": true, "evidence": "It defines confounders and Pearson correlation, explains study design and lists errors including causal inference from association, reverse causality and ecological fallacy.", "text": "Explains relevant technical terms at first use and addresses common reasoning errors."}, {"passed": true, "evidence": "It repeatedly states that association alone is not causal proof and qualifies causal claims by study design and assumptions.", "text": "Keeps the explanation logically accurate and does not claim that correlation proves causality."}], "notes": ["Subagent token and exact duration telemetry were not included in the available task results."]}], "run_summary": {"with_skill": {"pass_rate": {"mean": 1.0, "stddev": 0.0, "min": 1.0, "max": 1.0}, "time_seconds": {"mean": 0.0, "stddev": 0.0, "min": 0.0, "max": 0.0}, "tokens": {"mean": 8684.0, "stddev": 1671.0847, "min": 7304, "max": 10542}}, "without_skill": {"pass_rate": {"mean": 1.0, "stddev": 0.0, "min": 1.0, "max": 1.0}, "time_seconds": {"mean": 0.0, "stddev": 0.0, "min": 0.0, "max": 0.0}, "tokens": {"mean": 6400.0, "stddev": 4614.0125, "min": 2674, "max": 11561}}, "delta": {"pass_rate": "+0.00", "time_seconds": "+0.0", "tokens": "+2284"}}, "notes": ["One run per evaluation per configuration; each case uses the same prompt with and without the skill.", "Direct model-token and execution-duration telemetry was not supplied. The displayed token metric is an output-character-count proxy, and the 0.0s timing values are unavailable data, not measured durations.", "All 12 rubric expectations pass in both configurations. The DNS and correlation-with-causality answers are longer with the skill, while the baseline photosynthesis answer is longer; both conditions produce detailed answers because the prompts already request depth."]}};
+
+    // ---- State ----
+    let feedbackMap = {};  // run_id -> feedback text
+    let currentIndex = 0;
+    let visitedRuns = new Set();
+
+    // ---- Init ----
+    async function init() {
+      // Load saved feedback from server — but only if this isn't a fresh
+      // iteration (indicated by previous_feedback being present). When
+      // previous feedback exists, the feedback.json on disk is stale from
+      // the prior iteration and should not pre-fill the textareas.
+      const hasPrevious = Object.keys(EMBEDDED_DATA.previous_feedback || {}).length > 0
+        || Object.keys(EMBEDDED_DATA.previous_outputs || {}).length > 0;
+      if (!hasPrevious) {
+        try {
+          const resp = await fetch("/api/feedback");
+          const data = await resp.json();
+          if (data.reviews) {
+            for (const r of data.reviews) feedbackMap[r.run_id] = r.feedback;
+          }
+        } catch { /* first run, no feedback yet */ }
+      }
+
+      document.getElementById("skill-name").textContent = EMBEDDED_DATA.skill_name;
+      showRun(0);
+
+      // Wire up feedback auto-save
+      const textarea = document.getElementById("feedback");
+      let saveTimeout = null;
+      textarea.addEventListener("input", () => {
+        clearTimeout(saveTimeout);
+        document.getElementById("feedback-status").textContent = "";
+        saveTimeout = setTimeout(() => saveCurrentFeedback(), 800);
+      });
+    }
+
+    // ---- Navigation ----
+    function navigate(delta) {
+      const newIndex = currentIndex + delta;
+      if (newIndex >= 0 && newIndex < EMBEDDED_DATA.runs.length) {
+        saveCurrentFeedback();
+        showRun(newIndex);
+      }
+    }
+
+    function updateNavButtons() {
+      document.getElementById("prev-btn").disabled = currentIndex === 0;
+      document.getElementById("next-btn").disabled =
+        currentIndex === EMBEDDED_DATA.runs.length - 1;
+    }
+
+    // ---- Show a run ----
+    function showRun(index) {
+      currentIndex = index;
+      const run = EMBEDDED_DATA.runs[index];
+
+      // Progress
+      document.getElementById("progress").textContent =
+        `${index + 1} of ${EMBEDDED_DATA.runs.length}`;
+
+      // Prompt
+      document.getElementById("prompt-text").textContent = run.prompt;
+
+      // Config badge
+      const badge = document.getElementById("config-badge");
+      const configMatch = run.id.match(/(with_skill|without_skill|new_skill|old_skill)/);
+      if (configMatch) {
+        const config = configMatch[1];
+        const isBaseline = config === "without_skill" || config === "old_skill";
+        badge.textContent = config.replace(/_/g, " ");
+        badge.className = "config-badge " + (isBaseline ? "config-baseline" : "config-primary");
+        badge.style.display = "inline-block";
+      } else {
+        badge.style.display = "none";
+      }
+
+      // Outputs
+      renderOutputs(run);
+
+      // Previous outputs
+      renderPrevOutputs(run);
+
+      // Grades
+      renderGrades(run);
+
+      // Previous feedback
+      const prevFb = (EMBEDDED_DATA.previous_feedback || {})[run.id];
+      const prevEl = document.getElementById("prev-feedback");
+      if (prevFb) {
+        document.getElementById("prev-feedback-text").textContent = prevFb;
+        prevEl.style.display = "block";
+      } else {
+        prevEl.style.display = "none";
+      }
+
+      // Feedback
+      document.getElementById("feedback").value = feedbackMap[run.id] || "";
+      document.getElementById("feedback-status").textContent = "";
+
+      updateNavButtons();
+
+      // Track visited runs and promote done button when all visited
+      visitedRuns.add(index);
+      const doneBtn = document.getElementById("done-btn");
+      if (visitedRuns.size >= EMBEDDED_DATA.runs.length) {
+        doneBtn.classList.add("ready");
+      }
+
+      // Scroll main content to top
+      document.querySelector(".main").scrollTop = 0;
+    }
+
+    // ---- Render outputs ----
+    function renderOutputs(run) {
+      const container = document.getElementById("outputs-body");
+      container.innerHTML = "";
+
+      const outputs = run.outputs || [];
+      if (outputs.length === 0) {
+        container.innerHTML = '<div class="empty-state">No output files</div>';
+        return;
+      }
+
+      for (const file of outputs) {
+        const fileDiv = document.createElement("div");
+        fileDiv.className = "output-file";
+
+        // Always show file header with download link
+        const header = document.createElement("div");
+        header.className = "output-file-header";
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = file.name;
+        header.appendChild(nameSpan);
+        const dlBtn = document.createElement("a");
+        dlBtn.className = "dl-btn";
+        dlBtn.textContent = "Download";
+        dlBtn.download = file.name;
+        dlBtn.href = getDownloadUri(file);
+        header.appendChild(dlBtn);
+        fileDiv.appendChild(header);
+
+        const content = document.createElement("div");
+        content.className = "output-file-content";
+
+        if (file.type === "text") {
+          const pre = document.createElement("pre");
+          pre.textContent = file.content;
+          content.appendChild(pre);
+        } else if (file.type === "image") {
+          const img = document.createElement("img");
+          img.src = file.data_uri;
+          img.alt = file.name;
+          content.appendChild(img);
+        } else if (file.type === "pdf") {
+          const iframe = document.createElement("iframe");
+          iframe.src = file.data_uri;
+          content.appendChild(iframe);
+        } else if (file.type === "xlsx") {
+          renderXlsx(content, file.data_b64);
+        } else if (file.type === "binary") {
+          const a = document.createElement("a");
+          a.className = "download-link";
+          a.href = file.data_uri;
+          a.download = file.name;
+          a.textContent = "Download " + file.name;
+          content.appendChild(a);
+        } else if (file.type === "error") {
+          const pre = document.createElement("pre");
+          pre.textContent = file.content;
+          pre.style.color = "var(--red)";
+          content.appendChild(pre);
+        }
+
+        fileDiv.appendChild(content);
+        container.appendChild(fileDiv);
+      }
+    }
+
+    // ---- XLSX rendering via SheetJS ----
+    function renderXlsx(container, b64Data) {
+      try {
+        const raw = Uint8Array.from(atob(b64Data), c => c.charCodeAt(0));
+        const wb = XLSX.read(raw, { type: "array" });
+
+        for (let i = 0; i < wb.SheetNames.length; i++) {
+          const sheetName = wb.SheetNames[i];
+          const ws = wb.Sheets[sheetName];
+
+          if (wb.SheetNames.length > 1) {
+            const sheetLabel = document.createElement("div");
+            sheetLabel.style.cssText =
+              "font-weight:600; font-size:0.8rem; color:#b0aea5; margin-top:0.5rem; margin-bottom:0.25rem;";
+            sheetLabel.textContent = "Sheet: " + sheetName;
+            container.appendChild(sheetLabel);
+          }
+
+          const htmlStr = XLSX.utils.sheet_to_html(ws, { editable: false });
+          const wrapper = document.createElement("div");
+          wrapper.innerHTML = htmlStr;
+          container.appendChild(wrapper);
+        }
+      } catch (err) {
+        container.textContent = "Error rendering spreadsheet: " + err.message;
+      }
+    }
+
+    // ---- Grades ----
+    function renderGrades(run) {
+      const section = document.getElementById("grades-section");
+      const content = document.getElementById("grades-content");
+
+      if (!run.grading) {
+        section.style.display = "none";
+        return;
+      }
+
+      const grading = run.grading;
+      section.style.display = "block";
+      // Reset to collapsed
+      content.classList.remove("open");
+      document.getElementById("grades-arrow").classList.remove("open");
+
+      const summary = grading.summary || {};
+      const expectations = grading.expectations || [];
+
+      let html = '<div style="padding: 1rem;">';
+
+      // Summary line
+      const passRate = summary.pass_rate != null
+        ? Math.round(summary.pass_rate * 100) + "%"
+        : "?";
+      const badgeClass = summary.pass_rate >= 0.8 ? "grade-pass" : summary.pass_rate >= 0.5 ? "" : "grade-fail";
+      html += '<div class="grades-summary">';
+      html += '<span class="grade-badge ' + badgeClass + '">' + passRate + '</span>';
+      html += '<span>' + (summary.passed || 0) + ' passed, ' + (summary.failed || 0) + ' failed of ' + (summary.total || 0) + '</span>';
+      html += '</div>';
+
+      // Assertions list
+      html += '<ul class="assertion-list">';
+      for (const exp of expectations) {
+        const statusClass = exp.passed ? "pass" : "fail";
+        const statusIcon = exp.passed ? "\u2713" : "\u2717";
+        html += '<li class="assertion-item">';
+        html += '<span class="assertion-status ' + statusClass + '">' + statusIcon + '</span>';
+        html += '<span>' + escapeHtml(exp.text) + '</span>';
+        if (exp.evidence) {
+          html += '<div class="assertion-evidence">' + escapeHtml(exp.evidence) + '</div>';
+        }
+        html += '</li>';
+      }
+      html += '</ul>';
+
+      html += '</div>';
+      content.innerHTML = html;
+    }
+
+    function toggleGrades() {
+      const content = document.getElementById("grades-content");
+      const arrow = document.getElementById("grades-arrow");
+      content.classList.toggle("open");
+      arrow.classList.toggle("open");
+    }
+
+    // ---- Previous outputs (collapsible) ----
+    function renderPrevOutputs(run) {
+      const section = document.getElementById("prev-outputs-section");
+      const content = document.getElementById("prev-outputs-content");
+      const prevOutputs = (EMBEDDED_DATA.previous_outputs || {})[run.id];
+
+      if (!prevOutputs || prevOutputs.length === 0) {
+        section.style.display = "none";
+        return;
+      }
+
+      section.style.display = "block";
+      // Reset to collapsed
+      content.classList.remove("open");
+      document.getElementById("prev-outputs-arrow").classList.remove("open");
+
+      // Render the files into the content area
+      content.innerHTML = "";
+      const wrapper = document.createElement("div");
+      wrapper.style.padding = "1rem";
+
+      for (const file of prevOutputs) {
+        const fileDiv = document.createElement("div");
+        fileDiv.className = "output-file";
+
+        const header = document.createElement("div");
+        header.className = "output-file-header";
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = file.name;
+        header.appendChild(nameSpan);
+        const dlBtn = document.createElement("a");
+        dlBtn.className = "dl-btn";
+        dlBtn.textContent = "Download";
+        dlBtn.download = file.name;
+        dlBtn.href = getDownloadUri(file);
+        header.appendChild(dlBtn);
+        fileDiv.appendChild(header);
+
+        const fc = document.createElement("div");
+        fc.className = "output-file-content";
+
+        if (file.type === "text") {
+          const pre = document.createElement("pre");
+          pre.textContent = file.content;
+          fc.appendChild(pre);
+        } else if (file.type === "image") {
+          const img = document.createElement("img");
+          img.src = file.data_uri;
+          img.alt = file.name;
+          fc.appendChild(img);
+        } else if (file.type === "pdf") {
+          const iframe = document.createElement("iframe");
+          iframe.src = file.data_uri;
+          fc.appendChild(iframe);
+        } else if (file.type === "xlsx") {
+          renderXlsx(fc, file.data_b64);
+        } else if (file.type === "binary") {
+          const a = document.createElement("a");
+          a.className = "download-link";
+          a.href = file.data_uri;
+          a.download = file.name;
+          a.textContent = "Download " + file.name;
+          fc.appendChild(a);
+        }
+
+        fileDiv.appendChild(fc);
+        wrapper.appendChild(fileDiv);
+      }
+
+      content.appendChild(wrapper);
+    }
+
+    function togglePrevOutputs() {
+      const content = document.getElementById("prev-outputs-content");
+      const arrow = document.getElementById("prev-outputs-arrow");
+      content.classList.toggle("open");
+      arrow.classList.toggle("open");
+    }
+
+    // ---- Feedback (saved to server -> feedback.json) ----
+    function saveCurrentFeedback() {
+      const run = EMBEDDED_DATA.runs[currentIndex];
+      const text = document.getElementById("feedback").value;
+
+      if (text.trim() === "") {
+        delete feedbackMap[run.id];
+      } else {
+        feedbackMap[run.id] = text;
+      }
+
+      // Build reviews array from map
+      const reviews = [];
+      for (const [run_id, feedback] of Object.entries(feedbackMap)) {
+        if (feedback.trim()) {
+          reviews.push({ run_id, feedback, timestamp: new Date().toISOString() });
+        }
+      }
+
+      fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reviews, status: "in_progress" }),
+      }).then(() => {
+        document.getElementById("feedback-status").textContent = "Saved";
+      }).catch(() => {
+        // Static mode or server unavailable — no-op on auto-save,
+        // feedback will be downloaded on final submit
+        document.getElementById("feedback-status").textContent = "Will download on submit";
+      });
+    }
+
+    // ---- Done ----
+    function showDoneDialog() {
+      // Save current textarea to feedbackMap (but don't POST yet)
+      const run = EMBEDDED_DATA.runs[currentIndex];
+      const text = document.getElementById("feedback").value;
+      if (text.trim() === "") {
+        delete feedbackMap[run.id];
+      } else {
+        feedbackMap[run.id] = text;
+      }
+
+      // POST once with status: complete — include ALL runs so the model
+      // can distinguish "no feedback" (looks good) from "not reviewed"
+      const reviews = [];
+      const ts = new Date().toISOString();
+      for (const r of EMBEDDED_DATA.runs) {
+        reviews.push({ run_id: r.id, feedback: feedbackMap[r.id] || "", timestamp: ts });
+      }
+      const payload = JSON.stringify({ reviews, status: "complete" }, null, 2);
+      fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+      }).then(() => {
+        document.getElementById("done-overlay").classList.add("visible");
+      }).catch(() => {
+        // Server not available (static mode) — download as file
+        const blob = new Blob([payload], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "feedback.json";
+        a.click();
+        URL.revokeObjectURL(url);
+        document.getElementById("done-overlay").classList.add("visible");
+      });
+    }
+
+    function closeDoneDialog() {
+      // Reset status back to in_progress
+      saveCurrentFeedback();
+      document.getElementById("done-overlay").classList.remove("visible");
+    }
+
+    // ---- Toast ----
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("visible");
+      setTimeout(() => toast.classList.remove("visible"), 2000);
+    }
+
+    // ---- Keyboard nav ----
+    document.addEventListener("keydown", (e) => {
+      // Don't capture when typing in textarea
+      if (e.target.tagName === "TEXTAREA") return;
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        navigate(-1);
+      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        navigate(1);
+      }
+    });
+
+    // ---- Util ----
+    function getDownloadUri(file) {
+      if (file.data_uri) return file.data_uri;
+      if (file.data_b64) return "data:application/octet-stream;base64," + file.data_b64;
+      if (file.type === "text") return "data:text/plain;charset=utf-8," + encodeURIComponent(file.content);
+      return "#";
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // ---- View switching ----
+    function switchView(view) {
+      document.querySelectorAll(".view-tab").forEach(t => t.classList.remove("active"));
+      document.querySelectorAll(".view-panel").forEach(p => p.classList.remove("active"));
+      document.querySelector(`[onclick="switchView('${view}')"]`).classList.add("active");
+      document.getElementById("panel-" + view).classList.add("active");
+    }
+
+    // ---- Benchmark rendering ----
+    function renderBenchmark() {
+      const data = EMBEDDED_DATA.benchmark;
+      if (!data) return;
+
+      // Show the tabs
+      document.getElementById("view-tabs").style.display = "flex";
+
+      const container = document.getElementById("benchmark-content");
+      const summary = data.run_summary || {};
+      const metadata = data.metadata || {};
+      const notes = data.notes || [];
+
+      let html = "";
+
+      // Header
+      html += "<h2 style='font-family: Poppins, sans-serif; margin-bottom: 0.5rem;'>Benchmark Results</h2>";
+      html += "<p style='color: var(--text-muted); font-size: 0.875rem; margin-bottom: 1.25rem;'>";
+      if (metadata.skill_name) html += "<strong>" + escapeHtml(metadata.skill_name) + "</strong> &mdash; ";
+      if (metadata.timestamp) html += metadata.timestamp + " &mdash; ";
+      if (metadata.evals_run) html += "Evals: " + metadata.evals_run.join(", ") + " &mdash; ";
+      html += (metadata.runs_per_configuration || "?") + " runs per configuration";
+      html += "</p>";
+
+      // Summary table
+      html += '<table class="benchmark-table">';
+
+      function fmtStat(stat, pct) {
+        if (!stat) return "—";
+        const suffix = pct ? "%" : "";
+        const m = pct ? (stat.mean * 100).toFixed(0) : stat.mean.toFixed(1);
+        const s = pct ? (stat.stddev * 100).toFixed(0) : stat.stddev.toFixed(1);
+        return m + suffix + " ± " + s + suffix;
+      }
+
+      function deltaClass(val) {
+        if (!val) return "";
+        const n = parseFloat(val);
+        if (n > 0) return "benchmark-delta-positive";
+        if (n < 0) return "benchmark-delta-negative";
+        return "";
+      }
+
+      // Discover config names dynamically (everything except "delta")
+      const configs = Object.keys(summary).filter(k => k !== "delta");
+      const configA = configs[0] || "config_a";
+      const configB = configs[1] || "config_b";
+      const labelA = configA.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      const labelB = configB.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      const a = summary[configA] || {};
+      const b = summary[configB] || {};
+      const delta = summary.delta || {};
+
+      html += "<thead><tr><th>Metric</th><th>" + escapeHtml(labelA) + "</th><th>" + escapeHtml(labelB) + "</th><th>Delta</th></tr></thead>";
+      html += "<tbody>";
+
+      html += "<tr><td><strong>Pass Rate</strong></td>";
+      html += "<td>" + fmtStat(a.pass_rate, true) + "</td>";
+      html += "<td>" + fmtStat(b.pass_rate, true) + "</td>";
+      html += '<td class="' + deltaClass(delta.pass_rate) + '">' + (delta.pass_rate || "—") + "</td></tr>";
+
+      // Time (only show row if data exists)
+      if (a.time_seconds || b.time_seconds) {
+        html += "<tr><td><strong>Time (s)</strong></td>";
+        html += "<td>" + fmtStat(a.time_seconds, false) + "</td>";
+        html += "<td>" + fmtStat(b.time_seconds, false) + "</td>";
+        html += '<td class="' + deltaClass(delta.time_seconds) + '">' + (delta.time_seconds ? delta.time_seconds + "s" : "—") + "</td></tr>";
+      }
+
+      // Tokens (only show row if data exists)
+      if (a.tokens || b.tokens) {
+        html += "<tr><td><strong>Tokens</strong></td>";
+        html += "<td>" + fmtStat(a.tokens, false) + "</td>";
+        html += "<td>" + fmtStat(b.tokens, false) + "</td>";
+        html += '<td class="' + deltaClass(delta.tokens) + '">' + (delta.tokens || "—") + "</td></tr>";
+      }
+
+      html += "</tbody></table>";
+
+      // Per-eval breakdown (if runs data available)
+      const runs = data.runs || [];
+      if (runs.length > 0) {
+        const evalIds = [...new Set(runs.map(r => r.eval_id))].sort((a, b) => a - b);
+
+        html += "<h3 style='font-family: Poppins, sans-serif; margin-bottom: 0.75rem;'>Per-Eval Breakdown</h3>";
+
+        const hasTime = runs.some(r => r.result && r.result.time_seconds != null);
+        const hasErrors = runs.some(r => r.result && r.result.errors > 0);
+
+        for (const evalId of evalIds) {
+          const evalRuns = runs.filter(r => r.eval_id === evalId);
+          const evalName = evalRuns[0] && evalRuns[0].eval_name ? evalRuns[0].eval_name : "Eval " + evalId;
+
+          html += "<h4 style='font-family: Poppins, sans-serif; margin: 1rem 0 0.5rem; color: var(--text);'>" + escapeHtml(evalName) + "</h4>";
+          html += '<table class="benchmark-table">';
+          html += "<thead><tr><th>Config</th><th>Run</th><th>Pass Rate</th>";
+          if (hasTime) html += "<th>Time (s)</th>";
+          if (hasErrors) html += "<th>Crashes During Execution</th>";
+          html += "</tr></thead>";
+          html += "<tbody>";
+
+          // Group by config and render with average rows
+          const configGroups = [...new Set(evalRuns.map(r => r.configuration))];
+          for (let ci = 0; ci < configGroups.length; ci++) {
+            const config = configGroups[ci];
+            const configRuns = evalRuns.filter(r => r.configuration === config);
+            if (configRuns.length === 0) continue;
+
+            const rowClass = ci === 0 ? "benchmark-row-with" : "benchmark-row-without";
+            const configLabel = config.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+
+            for (const run of configRuns) {
+              const r = run.result || {};
+              const prClass = r.pass_rate >= 0.8 ? "benchmark-delta-positive" : r.pass_rate < 0.5 ? "benchmark-delta-negative" : "";
+              html += '<tr class="' + rowClass + '">';
+              html += "<td>" + configLabel + "</td>";
+              html += "<td>" + run.run_number + "</td>";
+              html += '<td class="' + prClass + '">' + ((r.pass_rate || 0) * 100).toFixed(0) + "% (" + (r.passed || 0) + "/" + (r.total || 0) + ")</td>";
+              if (hasTime) html += "<td>" + (r.time_seconds != null ? r.time_seconds.toFixed(1) : "—") + "</td>";
+              if (hasErrors) html += "<td>" + (r.errors || 0) + "</td>";
+              html += "</tr>";
+            }
+
+            // Average row
+            const rates = configRuns.map(r => (r.result || {}).pass_rate || 0);
+            const avgRate = rates.reduce((a, b) => a + b, 0) / rates.length;
+            const avgPrClass = avgRate >= 0.8 ? "benchmark-delta-positive" : avgRate < 0.5 ? "benchmark-delta-negative" : "";
+            html += '<tr class="benchmark-row-avg ' + rowClass + '">';
+            html += "<td>" + configLabel + "</td>";
+            html += "<td>Avg</td>";
+            html += '<td class="' + avgPrClass + '">' + (avgRate * 100).toFixed(0) + "%</td>";
+            if (hasTime) {
+              const times = configRuns.map(r => (r.result || {}).time_seconds).filter(t => t != null);
+              html += "<td>" + (times.length ? (times.reduce((a, b) => a + b, 0) / times.length).toFixed(1) : "—") + "</td>";
+            }
+            if (hasErrors) html += "<td></td>";
+            html += "</tr>";
+          }
+          html += "</tbody></table>";
+
+          // Per-assertion detail for this eval
+          const runsWithExpectations = {};
+          for (const config of configGroups) {
+            runsWithExpectations[config] = evalRuns.filter(r => r.configuration === config && r.expectations && r.expectations.length > 0);
+          }
+          const hasAnyExpectations = Object.values(runsWithExpectations).some(runs => runs.length > 0);
+          if (hasAnyExpectations) {
+            // Collect all unique assertion texts across all configs
+            const allAssertions = [];
+            const seen = new Set();
+            for (const config of configGroups) {
+              for (const run of runsWithExpectations[config]) {
+                for (const exp of (run.expectations || [])) {
+                  if (!seen.has(exp.text)) {
+                    seen.add(exp.text);
+                    allAssertions.push(exp.text);
+                  }
+                }
+              }
+            }
+
+            html += '<table class="benchmark-table" style="margin-top: 0.5rem;">';
+            html += "<thead><tr><th>Assertion</th>";
+            for (const config of configGroups) {
+              const label = config.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+              html += "<th>" + escapeHtml(label) + "</th>";
+            }
+            html += "</tr></thead><tbody>";
+
+            for (const assertionText of allAssertions) {
+              html += "<tr><td>" + escapeHtml(assertionText) + "</td>";
+
+              for (const config of configGroups) {
+                html += "<td>";
+                for (const run of runsWithExpectations[config]) {
+                  const exp = (run.expectations || []).find(e => e.text === assertionText);
+                  if (exp) {
+                    const cls = exp.passed ? "benchmark-delta-positive" : "benchmark-delta-negative";
+                    const icon = exp.passed ? "\u2713" : "\u2717";
+                    html += '<span class="' + cls + '" title="Run ' + run.run_number + ': ' + escapeHtml(exp.evidence || "") + '">' + icon + "</span> ";
+                  } else {
+                    html += "— ";
+                  }
+                }
+                html += "</td>";
+              }
+              html += "</tr>";
+            }
+            html += "</tbody></table>";
+          }
+        }
+      }
+
+      // Notes
+      if (notes.length > 0) {
+        html += '<div class="benchmark-notes">';
+        html += "<h3>Analysis Notes</h3>";
+        html += "<ul>";
+        for (const note of notes) {
+          html += "<li>" + escapeHtml(note) + "</li>";
+        }
+        html += "</ul></div>";
+      }
+
+      container.innerHTML = html;
+    }
+
+    // ---- Start ----
+    init();
+    renderBenchmark();
+  </script>
+</body>
+</html>

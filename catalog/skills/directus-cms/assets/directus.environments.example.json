@@ -1,0 +1,12 @@
+{
+  "environments": {
+    "dev": {
+      "url": "",
+      "token": ""
+    },
+    "prod": {
+      "url": "",
+      "token": ""
+    }
+  }
+}

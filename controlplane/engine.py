@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 import ctypes
+from functools import partial
 import hashlib
 import json
 import os
@@ -13,11 +15,21 @@ import tempfile
 from typing import Any
 from urllib.parse import urlsplit
 
-from .catalog import CLIENTS, CatalogError, CatalogItem, load_catalog, list_skills, validate_identifier
-from .paths import project_state_directory, skill_store
+from .catalog import (
+    TARGET_FOLDER,
+    Catalog,
+    CatalogError,
+    Key,
+    Mode,
+    default_keys,
+    effective_keys,
+    scan_catalog,
+    target_path,
+)
+from .paths import project_state_directory
 
 
-STATE_VERSION = 1
+STATE_VERSION = 2
 REPARSE_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
 
@@ -29,11 +41,7 @@ class ControlPlaneError(RuntimeError):
 class ProjectState:
     repo_root: str
     mode: str = "mvp"
-    stacks: list[str] = field(default_factory=list)
-    clients: list[str] = field(default_factory=lambda: ["copilot"])
-    include: dict[str, list[str]] = field(default_factory=lambda: {"skills": [], "instructions": [], "agents": []})
-    exclude: dict[str, list[str]] = field(default_factory=lambda: {"skills": [], "instructions": [], "agents": []})
-    owned_outputs: dict[str, str] = field(default_factory=dict)
+    overrides: dict[str, dict[str, bool]] = field(default_factory=dict)
     owned_links: dict[str, str] = field(default_factory=dict)
     owned_excludes: list[str] = field(default_factory=list)
 
@@ -46,14 +54,9 @@ class PlannedChange:
     action: str
     path: str
     detail: str
-    preview: str | None = None
 
     def display(self) -> str:
-        header = f"{self.action:10} {self.path}  {self.detail}".rstrip()
-        if not self.preview:
-            return header
-        lines = "\n".join(f"    {line}" for line in self.preview.rstrip("\n").splitlines())
-        return f"{header}\n{lines}"
+        return f"{self.action:10} {self.path}  {self.detail}".rstrip()
 
 
 @dataclass(frozen=True)
@@ -62,23 +65,18 @@ class ApplyResult:
     unchanged: tuple[str, ...]
 
 
-CLIENT_PATHS: dict[str, dict[str, str | None]] = {
-    "copilot": {
-        "skills": ".github/skills",
-        "instructions": ".github/instructions/da-control-plane.instructions.md",
-        "agents": ".github/agents/da-control-plane.agent.md",
-    },
-    "claude": {
-        "skills": ".claude/skills",
-        "instructions": ".claude/rules/da-control-plane.md",
-        "agents": ".claude/agents/da-control-plane.md",
-    },
-    "cursor": {
-        "skills": ".cursor/skills",
-        "instructions": ".cursor/rules/da-control-plane.mdc",
-        "agents": None,
-    },
-}
+@dataclass
+class _Plan:
+    changes: list[PlannedChange]
+    creates: list[tuple[str, Path, Path]]
+    removals: list[tuple[str, Path, Path]]
+    unchanged: list[str]
+    owned_links: dict[str, str]
+    owned_excludes: list[str]
+    exclude_path: Path
+    exclude_existed: bool
+    exclude_base: bytes
+    exclude_updated: bytes
 
 
 def _is_reparse(path: Path) -> bool:
@@ -184,6 +182,13 @@ def _atomic_write(path: Path, content: bytes) -> None:
         raise
 
 
+def _restore_file(path: Path, content: bytes | None) -> None:
+    if content is None:
+        path.unlink(missing_ok=True)
+    else:
+        _atomic_write(path, content)
+
+
 def _save_state(state: ProjectState) -> None:
     path = _state_path(Path(state.repo_root))
     _assert_no_reparse_components(path)
@@ -196,57 +201,32 @@ def _save_state(state: ProjectState) -> None:
 def _load_state(root: Path, *, create: bool) -> ProjectState:
     path = _state_path(root)
     _assert_no_reparse_components(path)
-    if not path.exists():
+    state = _read_state(path, root) if path.exists() else None
+    if state is None:
         state = ProjectState(repo_root=str(root))
         if create:
             _save_state(state)
-        return state
+    return state
+
+
+def _read_state(path: Path, root: Path) -> ProjectState | None:
+    """Return the stored state, or None for an older format, which is discarded."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ControlPlaneError(f"Project state is unreadable: {path.name}") from exc
     if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
-        raise ControlPlaneError("Project state has an unsupported format version.")
-    if not isinstance(data.get("repo_root"), str) or not isinstance(data.get("mode"), str):
-        raise ControlPlaneError("Project state is incomplete or invalid.")
-    for key in ("stacks", "clients", "owned_excludes"):
-        value = data.get(key)
-        if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
-            raise ControlPlaneError("Project state is incomplete or invalid.")
-    for key in ("include", "exclude"):
-        value = data.get(key)
-        if (
-            not isinstance(value, dict)
-            or set(value) != {"skills", "instructions", "agents"}
-            or any(
-                not isinstance(items, list) or any(not isinstance(item, str) for item in items)
-                for items in value.values()
-            )
-        ):
-            raise ControlPlaneError("Project state is incomplete or invalid.")
-    for key in ("owned_outputs", "owned_links"):
-        value = data.get(key)
-        if not isinstance(value, dict) or not all(
-            isinstance(path, str) and isinstance(item, str) for path, item in value.items()
-        ):
-            raise ControlPlaneError("Project state is incomplete or invalid.")
-    try:
-        state = ProjectState(
-            repo_root=data["repo_root"],
-            mode=data["mode"],
-            stacks=list(data["stacks"]),
-            clients=list(data["clients"]),
-            include={key: list(value) for key, value in data["include"].items()},
-            exclude={key: list(value) for key, value in data["exclude"].items()},
-            owned_outputs=dict(data["owned_outputs"]),
-            owned_links=dict(data["owned_links"]),
-            owned_excludes=list(data["owned_excludes"]),
-        )
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ControlPlaneError("Project state is incomplete or invalid.") from exc
+        return None
+    state = ProjectState(
+        repo_root=data.get("repo_root"),
+        mode=data.get("mode"),
+        overrides=data.get("overrides"),
+        owned_links=data.get("owned_links"),
+        owned_excludes=data.get("owned_excludes"),
+    )
+    _validate_state(state)
     if os.path.normcase(state.repo_root) != os.path.normcase(str(root)):
         raise ControlPlaneError("Project state path does not match the selected repository.")
-    _validate_ownership(state)
     return state
 
 
@@ -255,11 +235,78 @@ def _ensure_repo_state(path: str | Path) -> tuple[Path, ProjectState]:
     return root, _load_state(root, create=False)
 
 
+def _link_name(relative: str) -> str | None:
+    """Return the entry name of a `.agents/<section>/<name>` path, or None if the path is not one."""
+    if "\\" in relative:
+        return None
+    pure = PurePosixPath(relative)
+    parts = pure.parts
+    if pure.as_posix() != relative or len(parts) != 3 or parts[0] != TARGET_FOLDER:
+        return None
+    if any(part in ("", ".", "..") for part in parts[1:]):
+        return None
+    return parts[2]
+
+
+def _validate_state(state: ProjectState) -> None:
+    if (
+        not isinstance(state.repo_root, str)
+        or not isinstance(state.mode, str)
+        or not isinstance(state.overrides, dict)
+        or not isinstance(state.owned_links, dict)
+        or not isinstance(state.owned_excludes, list)
+    ):
+        raise ControlPlaneError("Project state is incomplete or invalid.")
+    for mode_id, entries in state.overrides.items():
+        if (
+            not isinstance(mode_id, str)
+            or not isinstance(entries, dict)
+            or any(not isinstance(included, bool) for included in entries.values())
+        ):
+            raise ControlPlaneError("Project state overrides are invalid.")
+        _parse_overrides(entries)
+    for relative, source in state.owned_links.items():
+        if _link_name(relative) is None or not isinstance(source, str) or not Path(source).is_absolute():
+            raise ControlPlaneError("Project state contains an unsupported owned link.")
+    for line in state.owned_excludes:
+        if not isinstance(line, str) or not line.startswith("/") or _link_name(line[1:]) is None:
+            raise ControlPlaneError("Project state contains an unsupported Git exclude entry.")
+
+
+def _override_key(text: str) -> Key:
+    section, separator, name = text.partition(":") if isinstance(text, str) else ("", "", "")
+    if not separator or not section or not name:
+        raise ControlPlaneError("Project state contains an invalid override key.")
+    return section, name
+
+
+def _override_text(key: Key) -> str:
+    return f"{key[0]}:{key[1]}"
+
+
+def _parse_overrides(raw: dict[str, bool]) -> dict[Key, bool]:
+    return {_override_key(text): included for text, included in raw.items()}
+
+
+def _resolve_catalog(catalog: Catalog | None) -> Catalog:
+    if catalog is not None:
+        return catalog
+    try:
+        return scan_catalog()
+    except CatalogError as exc:
+        raise ControlPlaneError(f"Catalog error: {exc}") from exc
+
+
+def _find_mode(catalog: Catalog, mode_id: str) -> Mode:
+    for mode in catalog.modes:
+        if mode.id == mode_id:
+            return mode
+    raise ControlPlaneError(f"Unknown mode: {mode_id}")
+
+
 def adopt_project(path: str | Path) -> ProjectState:
     root = repository_root(path)
-    state = _load_state(root, create=True)
-    _validate_profile(state)
-    return state
+    return _load_state(root, create=True)
 
 
 def clone_project(url: str, destination: str | Path) -> ProjectState:
@@ -304,176 +351,118 @@ def clone_project(url: str, destination: str | Path) -> ProjectState:
     return adopt_project(target)
 
 
-def _validated_manifest_selection(state: ProjectState) -> tuple[dict[str, dict[str, CatalogItem]], dict[str, CatalogItem]]:
+def _is_plain_folder_name(name: str) -> bool:
+    return (
+        name not in ("", ".", "..")
+        and name == name.strip()
+        and not any(separator in name for separator in ("/", "\\", ":", "\x00"))
+    )
+
+
+def create_project(parent: str | Path, name: str) -> ProjectState:
+    """Create `parent/name` as a new Git repository, then adopt it. An existing path is refused."""
+    if not isinstance(name, str) or not _is_plain_folder_name(name):
+        raise ControlPlaneError("The repository name must be a single folder name.")
+    parent_path = Path(parent).expanduser().absolute()
+    _assert_no_reparse_components(parent_path)
+    target = parent_path / name
+    if os.path.lexists(target):
+        raise ControlPlaneError("The repository folder already exists.")
+    parent_path.mkdir(parents=True, exist_ok=True)
+    _assert_no_reparse_components(parent_path)
+    target.mkdir()
     try:
-        catalog = load_catalog()
-        skill_ids = list_skills()
-    except CatalogError as exc:
-        raise ControlPlaneError(f"Catalog error: {exc}") from exc
-    if state.mode not in catalog["modes"]:
-        raise ControlPlaneError(f"Unknown mode: {state.mode}")
-    for stack in state.stacks:
-        if stack not in catalog["stacks"]:
-            raise ControlPlaneError(f"Unknown stack module: {stack}")
-    if len(set(state.clients)) != len(state.clients) or any(client not in CLIENTS for client in state.clients):
-        raise ControlPlaneError("Choose only supported target clients: copilot, claude, cursor.")
-    groups = ("skills", "instructions", "agents")
-    if set(state.include) != set(groups) or set(state.exclude) != set(groups):
-        raise ControlPlaneError("Project selections contain an unsupported category.")
-    for group in groups:
-        ids = state.include[group] + state.exclude[group]
-        if len(set(state.include[group])) != len(state.include[group]) or len(set(state.exclude[group])) != len(state.exclude[group]):
-            raise ControlPlaneError(f"Duplicate selection in {group}.")
-        for item_id in ids:
-            try:
-                validate_identifier(item_id)
-            except CatalogError as exc:
-                raise ControlPlaneError(str(exc)) from exc
-    skills = {item_id: CatalogItem("skills", item_id, item_id, "", "") for item_id in skill_ids}
-    for item_id in state.include["skills"] + state.exclude["skills"]:
-        if item_id not in skills:
-            raise ControlPlaneError(f"Skill is not present in the neutral store: {item_id}")
-    for kind in ("instructions", "agents"):
-        for item_id in state.include[kind] + state.exclude[kind]:
-            if item_id not in catalog[kind]:
-                raise ControlPlaneError(f"Unknown {kind[:-1]} catalog item: {item_id}")
-    return catalog, skills
+        _git(["init", "--quiet", "--initial-branch=main"], target)
+    except ControlPlaneError:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    return adopt_project(target)
 
 
-def _validate_profile(state: ProjectState) -> None:
-    _validate_profile_shape(state)
-    if len(set(state.stacks)) != len(state.stacks):
-        raise ControlPlaneError("Duplicate stack modules are not allowed.")
-    _validated_manifest_selection(state)
-
-
-def _validate_profile_shape(state: ProjectState) -> None:
-    if not isinstance(state.mode, str):
-        raise ControlPlaneError("The selected mode is invalid.")
-    if not isinstance(state.stacks, list) or any(not isinstance(item, str) for item in state.stacks):
-        raise ControlPlaneError("Stack module selections must be a list of identifiers.")
-    if not isinstance(state.clients, list) or any(not isinstance(item, str) for item in state.clients):
-        raise ControlPlaneError("Target client selections must be a list of identifiers.")
-    for selection in (state.include, state.exclude):
-        if not isinstance(selection, dict) or set(selection) != {"skills", "instructions", "agents"}:
-            raise ControlPlaneError("Project selections contain an unsupported category.")
-        if any(
-            not isinstance(items, list) or any(not isinstance(item, str) for item in items)
-            for items in selection.values()
-        ):
-            raise ControlPlaneError("Project selections must be lists of identifiers.")
-
-
-def _validate_ownership(state: ProjectState) -> None:
-    if (
-        not isinstance(state.owned_outputs, dict)
-        or not all(isinstance(path, str) and isinstance(digest, str) for path, digest in state.owned_outputs.items())
-        or not isinstance(state.owned_links, dict)
-        or not all(isinstance(path, str) and isinstance(target, str) for path, target in state.owned_links.items())
-        or not isinstance(state.owned_excludes, list)
-        or not all(isinstance(entry, str) for entry in state.owned_excludes)
-    ):
-        raise ControlPlaneError("Project ownership records are invalid.")
-    valid_outputs = {
-        path
-        for client in CLIENTS
-        for path in (CLIENT_PATHS[client]["instructions"], CLIENT_PATHS[client]["agents"])
-        if path is not None
-    }
-    valid_skill_paths: dict[str, str] = {}
-    for client in CLIENTS:
-        root = CLIENT_PATHS[client]["skills"]
-        assert root is not None
-        for relative in state.owned_links:
-            prefix = root + "/"
-            if relative.startswith(prefix):
-                name = relative[len(prefix):]
-                try:
-                    validate_identifier(name)
-                except CatalogError as exc:
-                    raise ControlPlaneError("Project state contains an invalid owned skill path.") from exc
-                valid_skill_paths[relative] = name
-    if any(relative not in valid_outputs for relative in state.owned_outputs):
-        raise ControlPlaneError("Project state contains an unsupported owned output path.")
-    if any(
-        not isinstance(digest, str)
-        or len(digest) != 64
-        or any(character not in "0123456789abcdef" for character in digest)
-        for digest in state.owned_outputs.values()
-    ):
-        raise ControlPlaneError("Project state contains an invalid output fingerprint.")
-    if set(state.owned_links) != set(valid_skill_paths):
-        raise ControlPlaneError("Project state contains an unsupported owned skill junction.")
-    for relative, name in valid_skill_paths.items():
-        expected = _path_comparison_key(skill_store() / name)
-        actual = _path_comparison_key(state.owned_links[relative])
-        if actual != expected:
-            raise ControlPlaneError("Project state contains a junction outside the neutral skill store.")
-    allowed_excludes = {
-        _exclude_line(relative)
-        for relative in list(valid_outputs) + list(valid_skill_paths)
-    }
-    if any(entry not in allowed_excludes for entry in state.owned_excludes):
-        raise ControlPlaneError("Project state contains an unsupported Git exclude entry.")
-
-
-def configure_project(
-    path: str | Path,
-    *,
-    mode: str | None = None,
-    stacks: list[str] | None = None,
-    clients: list[str] | None = None,
-    include: list[str] | None = None,
-    exclude: list[str] | None = None,
-) -> ProjectState:
+def set_mode(path: str | Path, mode_id: str, *, catalog: Catalog | None = None) -> ProjectState:
+    """Select the mode for a repository. `catalog` defaults to the catalog folder; tests pass a temporary one."""
     root, state = _ensure_repo_state(path)
-    if mode is not None:
-        state.mode = mode
-    if stacks is not None:
-        state.stacks = stacks
-    if clients is not None:
-        state.clients = clients
-    for specification, target in ((include, state.include), (exclude, state.exclude)):
-        if specification is None:
-            continue
-        target.update({"skills": [], "instructions": [], "agents": []})
-        for value in specification:
-            try:
-                category, item_id = value.split(":", 1)
-                validate_identifier(item_id)
-            except (ValueError, CatalogError) as exc:
-                raise ControlPlaneError("Selections must use category:id, such as instructions:quality.") from exc
-            if category not in target:
-                raise ControlPlaneError("Selection category must be skills, instructions, or agents.")
-            target[category].append(item_id)
-    state.repo_root = str(root)
-    _validate_profile(state)
+    _find_mode(_resolve_catalog(catalog), mode_id)
+    state.mode = mode_id
     _save_state(state)
     return state
+
+
+def get_project_overrides(path: str | Path, mode_id: str) -> dict[Key, bool]:
+    _, state = _ensure_repo_state(path)
+    return _parse_overrides(state.overrides.get(mode_id, {}))
+
+
+def save_project_overrides(
+    path: str | Path,
+    mode_id: str,
+    overrides: dict[Key, bool],
+    *,
+    catalog: Catalog | None = None,
+) -> ProjectState:
+    """Store this repository's selection changes for one mode.
+
+    Values equal to the mode's default are not stored, and an empty dict removes the mode's overrides.
+    `catalog` defaults to the catalog folder; tests pass a temporary one.
+    """
+    root, state = _ensure_repo_state(path)
+    resolved = _resolve_catalog(catalog)
+    mode = _find_mode(resolved, mode_id)
+    defaults = default_keys(resolved, mode)
+    known = {(section, entry.name) for section, entries in resolved.sections.items() for entry in entries}
+    stored: dict[str, bool] = {}
+    for key, included in overrides.items():
+        if key not in known:
+            raise ControlPlaneError(f"Unknown catalog entry: {key!r}")
+        if not isinstance(included, bool):
+            raise ControlPlaneError("Override values must be true or false.")
+        if included != (key in defaults):
+            stored[_override_text(key)] = included
+    if stored:
+        state.overrides[mode.id] = stored
+    else:
+        state.overrides.pop(mode.id, None)
+    _save_state(state)
+    return state
+
+
+def desired_links(state: ProjectState, catalog: Catalog) -> dict[str, Path]:
+    """Map each selected `.agents/<section>/<name>` path to its catalog source."""
+    mode = _find_mode(catalog, state.mode)
+    selected = effective_keys(catalog, mode, _parse_overrides(state.overrides.get(state.mode, {})))
+    links: dict[str, Path] = {}
+    for section, entries in catalog.sections.items():
+        for entry in entries:
+            if (section, entry.name) in selected:
+                links[target_path(entry).rstrip("/")] = entry.path
+    return links
 
 
 def _safe_repo_path(root: Path, relative: str, *, allow_leaf_reparse: bool = False) -> Path:
     pure = PurePosixPath(relative)
     if pure.is_absolute() or not pure.parts or any(part in ("", ".", "..") for part in pure.parts):
-        raise ControlPlaneError("Unsafe generated path.")
+        raise ControlPlaneError("Unsafe link path.")
     target = root.joinpath(*pure.parts)
     _assert_no_reparse_components(target.parent if allow_leaf_reparse else target)
     return target
 
 
 def _tracked(root: Path, relative: str) -> bool:
+    """True when the path or anything below it is in the index or in HEAD."""
     if os.name == "nt":
         wanted = os.path.normcase(relative.replace("/", os.sep)).casefold()
+
+        def within(path: str) -> bool:
+            candidate = os.path.normcase(path.replace("/", os.sep)).casefold()
+            return candidate == wanted or candidate.startswith(wanted + os.sep)
+
         indexed = _git(["ls-files", "-z"], root)
-        if any(os.path.normcase(path.replace("/", os.sep)).casefold() == wanted for path in indexed.stdout.split("\0")):
+        if any(within(path) for path in indexed.stdout.split("\0")):
             return True
         committed = _git(["ls-tree", "-r", "--name-only", "-z", "HEAD"], root, check=False)
         if committed.returncode not in (0, 128):
             raise ControlPlaneError(f"Git could not verify whether {relative} is committed.")
-        return committed.returncode == 0 and any(
-            os.path.normcase(path.replace("/", os.sep)).casefold() == wanted
-            for path in committed.stdout.split("\0")
-        )
+        return committed.returncode == 0 and any(within(path) for path in committed.stdout.split("\0"))
     result = _git(["ls-files", "--error-unmatch", "--", relative], root, check=False)
     if result.returncode == 0:
         return True
@@ -485,80 +474,12 @@ def _tracked(root: Path, relative: str) -> bool:
     return committed.returncode == 0 and bool(committed.stdout.strip())
 
 
-def _render_instruction(client: str, sections: list[tuple[str, str]]) -> str:
-    if client == "copilot":
-        header = "---\napplyTo: \"**\"\n---\n\n"
-    elif client == "cursor":
-        header = "---\ndescription: Project working mode managed by DA Agents Control Plane\nglobs: \"**/*\"\nalwaysApply: true\n---\n\n"
-    else:
-        header = "# Project working mode\n\n"
-    body = "\n\n".join(f"## {title}\n\n{content}" for title, content in sections)
-    return header + body.rstrip() + "\n"
-
-
-def _render_agent(client: str, items: list[CatalogItem]) -> str:
-    body = "\n\n".join(f"## {item.name}\n\n{item.content}" for item in items)
-    if client == "copilot":
-        return "---\nname: da-control-plane\ndescription: Apply the selected local project guidance.\n---\n\n" + body.rstrip() + "\n"
-    return "---\nname: da-control-plane\ndescription: Apply the selected local project guidance.\n---\n\n" + body.rstrip() + "\n"
-
-
-def _desired_content(state: ProjectState) -> tuple[dict[str, bytes], dict[str, Path]]:
-    catalog, _ = _validated_manifest_selection(state)
-    selected_instructions = [
-        catalog["instructions"][item_id]
-        for item_id in state.include["instructions"]
-        if item_id not in state.exclude["instructions"]
-    ]
-    selected_agents = [
-        catalog["agents"][item_id]
-        for item_id in state.include["agents"]
-        if item_id not in state.exclude["agents"]
-    ]
-    selected_skills = [
-        item_id for item_id in state.include["skills"] if item_id not in state.exclude["skills"]
-    ]
-    mode = catalog["modes"][state.mode]
-    stack_items = [catalog["stacks"][item_id] for item_id in state.stacks]
-    base_sections = [(mode.name, mode.content)] + [(item.name, item.content) for item in stack_items]
-    output_files: dict[str, bytes] = {}
-    output_links: dict[str, Path] = {}
-    for client in state.clients:
-        instruction_path = CLIENT_PATHS[client]["instructions"]
-        if instruction_path:
-            client_sections = base_sections + [
-                (item.name, item.content)
-                for item in selected_instructions
-                if not item.targets or client in item.targets
-            ]
-            output_files[instruction_path] = _render_instruction(client, client_sections).encode("utf-8")
-        agent_path = CLIENT_PATHS[client]["agents"]
-        client_agents = [item for item in selected_agents if not item.targets or client in item.targets]
-        if agent_path and client_agents:
-            output_files[agent_path] = _render_agent(client, client_agents).encode("utf-8")
-        skills_path = CLIENT_PATHS[client]["skills"]
-        for item_id in selected_skills:
-            assert skills_path is not None
-            source = skill_store() / item_id
-            _assert_skill_tree(source)
-            output_links[f"{skills_path}/{item_id}"] = source
-    return output_files, output_links
-
-
-def _assert_skill_tree(source: Path) -> None:
-    if _is_reparse(source) or not source.is_dir():
-        raise ControlPlaneError("A selected skill is missing or is not a regular directory.")
+def _assert_plain_tree(source: Path) -> None:
     for current, directories, files in os.walk(source, followlinks=False):
         current_path = Path(current)
-        if _is_reparse(current_path):
-            raise ControlPlaneError("A skill contains a link or reparse point.")
         for name in directories + files:
-            child = current_path / name
-            if _is_reparse(child):
-                raise ControlPlaneError("A skill contains a link or reparse point.")
-    skill_file = source / "SKILL.md"
-    if not skill_file.is_file():
-        raise ControlPlaneError("Every imported skill must contain a SKILL.md file.")
+            if _is_reparse(current_path / name):
+                raise ControlPlaneError(f"Catalog entry contains a link or reparse point: {source.name}")
 
 
 def _exclude_path(root: Path) -> Path:
@@ -577,7 +498,7 @@ def _exclude_content(original: bytes, entries: list[str], *, remove: bool = Fals
     bare = [line.rstrip(b"\r\n") for line in lines]
     if remove:
         for entry in entries:
-            encoded = entry.encode("ascii")
+            encoded = entry.encode("utf-8")
             for index, value in enumerate(bare):
                 if value == encoded:
                     del lines[index]
@@ -585,7 +506,7 @@ def _exclude_content(original: bytes, entries: list[str], *, remove: bool = Fals
                     break
         return b"".join(lines)
     newline = b"\r\n" if b"\r\n" in original else b"\n"
-    missing = [entry.encode("ascii") for entry in entries if entry.encode("ascii") not in bare]
+    missing = [entry.encode("utf-8") for entry in entries if entry.encode("utf-8") not in bare]
     if not missing:
         return original
     result = original
@@ -594,10 +515,6 @@ def _exclude_content(original: bytes, entries: list[str], *, remove: bool = Fals
     for entry in missing:
         result += entry + newline
     return result
-
-
-def _file_digest(content: bytes) -> str:
-    return hashlib.sha256(content).hexdigest()
 
 
 def _strip_windows_path_prefix(value: str) -> str:
@@ -658,7 +575,7 @@ def _expected_junction_target(path: Path) -> str:
 
 def _create_junction(link: Path, target: Path) -> None:
     if os.name != "nt":
-        raise ControlPlaneError("NTFS skill junctions are supported only on Windows.")
+        raise ControlPlaneError("NTFS junctions are supported only on Windows.")
     _assert_no_reparse_components(link.parent)
     link.parent.mkdir(parents=True, exist_ok=True)
     _assert_no_reparse_components(link.parent)
@@ -751,197 +668,203 @@ def _create_junction(link: Path, target: Path) -> None:
         raise ControlPlaneError(f"Could not create NTFS junction: {failure}") from failure
 
 
-def _plan_for_state(root: Path, state: ProjectState) -> list[PlannedChange]:
-    _validate_profile(state)
-    files, links = _desired_content(state)
-    plan: list[PlannedChange] = []
-    for relative, content in sorted(files.items()):
-        target = _safe_repo_path(root, relative)
-        if _tracked(root, relative):
-            raise ControlPlaneError(f"Generated file is tracked by Git and will not be changed: {relative}")
-        if os.path.lexists(target):
-            if _is_reparse(target) or relative not in state.owned_outputs:
-                raise ControlPlaneError(f"Generated file already exists and is not engine-owned: {relative}")
-            if not target.is_file():
-                raise ControlPlaneError(f"Generated path is not a regular file: {relative}")
-            if _file_digest(target.read_bytes()) != state.owned_outputs[relative]:
-                raise ControlPlaneError(f"Generated file has unexpected edits; refusing to overwrite: {relative}")
-            action = "unchanged" if target.read_bytes() == content else "update"
-        else:
-            if relative in state.owned_outputs:
-                raise ControlPlaneError(f"Engine-owned file is missing; refusing to recreate it: {relative}")
-            action = "create"
-        preview = content.decode("utf-8") if action != "unchanged" else None
-        plan.append(PlannedChange(action, relative, "assistant-specific guidance", preview))
-    for relative, source in sorted(links.items()):
+def _create_hard_link(target: Path, source: Path) -> None:
+    _assert_no_reparse_components(target.parent)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _assert_no_reparse_components(target.parent)
+    try:
+        os.link(source, target)
+    except OSError as exc:
+        raise ControlPlaneError(
+            f"Could not create a hard link for {target.name}. The catalog and the repository must be on the "
+            f"same drive: {exc}"
+        ) from exc
+
+
+def _create_link(target: Path, source: Path) -> None:
+    if source.is_dir():
+        _create_junction(target, source)
+    else:
+        _create_hard_link(target, source)
+
+
+def _remove_link(target: Path) -> None:
+    """Remove only the repository name: a junction is unlinked, a hard link is unlinked, the source stays."""
+    if _is_reparse(target):
+        target.rmdir()
+    else:
+        target.unlink()
+
+
+def _owned_link_intact(target: Path, source: Path) -> bool:
+    if _is_reparse(target):
+        return _junction_target(target) == _expected_junction_target(source)
+    return target.is_file() and source.is_file() and os.path.samefile(target, source)
+
+
+def _link_detail(source: Path) -> str:
+    kind = "junction" if source.is_dir() else "hard link"
+    return f"{kind} to {source}"
+
+
+def _conflict(relative: str, detail: str) -> PlannedChange:
+    return PlannedChange("conflict", relative, detail)
+
+
+def _build_plan(root: Path, state: ProjectState, catalog: Catalog) -> _Plan:
+    desired = desired_links(state, catalog)
+    changes: list[PlannedChange] = []
+    creates: list[tuple[str, Path, Path]] = []
+    removals: list[tuple[str, Path, Path]] = []
+    unchanged: list[str] = []
+    owned_links: dict[str, str] = {}
+    released: list[str] = []
+
+    for relative, source in sorted(desired.items()):
         target = _safe_repo_path(root, relative, allow_leaf_reparse=True)
+        owned_source = state.owned_links.get(relative)
         if _tracked(root, relative):
-            raise ControlPlaneError(f"Skill destination is tracked by Git: {relative}")
-        if os.path.lexists(target):
-            if relative not in state.owned_links:
-                raise ControlPlaneError(f"Skill destination already exists and is not engine-owned: {relative}")
-            if _junction_target(target) != _expected_junction_target(Path(state.owned_links[relative])):
-                raise ControlPlaneError(f"Skill junction was changed outside the control plane: {relative}")
-            if _expected_junction_target(Path(state.owned_links[relative])) != _expected_junction_target(source):
-                raise ControlPlaneError(f"Skill junction target changed in the profile: {relative}")
-            plan.append(PlannedChange("unchanged", relative, f"junction to {source.name}"))
+            changes.append(_conflict(relative, "tracked by Git; the control plane will not change it"))
+        elif os.path.lexists(target):
+            if owned_source is None:
+                changes.append(_conflict(relative, "already exists and is not engine-owned"))
+            elif _path_comparison_key(owned_source) != _path_comparison_key(source):
+                changes.append(_conflict(relative, "engine-owned link points to a different catalog entry"))
+            elif not _owned_link_intact(target, Path(owned_source)):
+                changes.append(_conflict(relative, "was changed outside the control plane"))
+            else:
+                changes.append(PlannedChange("unchanged", relative, _link_detail(source)))
+                unchanged.append(relative)
+                owned_links[relative] = str(source.absolute())
+        elif owned_source is not None:
+            changes.append(_conflict(relative, "engine-owned link is missing; refusing to recreate it"))
         else:
-            if relative in state.owned_links:
-                raise ControlPlaneError(f"Engine-owned skill junction is missing: {relative}")
-            plan.append(PlannedChange("junction", relative, f"to neutral skill {source}"))
+            if source.is_dir():
+                _assert_plain_tree(source)
+            creates.append((relative, target, source))
+            changes.append(PlannedChange("create", relative, _link_detail(source)))
+            owned_links[relative] = str(source.absolute())
+
+    for relative, owned_source in sorted(state.owned_links.items()):
+        if relative in desired:
+            continue
+        target = _safe_repo_path(root, relative, allow_leaf_reparse=True)
+        if not os.path.lexists(target):
+            changes.append(PlannedChange("drop", relative, "no longer selected; nothing on disk"))
+            released.append(relative)
+        elif _tracked(root, relative):
+            changes.append(_conflict(relative, "tracked by Git; refusing to remove it"))
+        elif not _owned_link_intact(target, Path(owned_source)):
+            changes.append(_conflict(relative, "was changed outside the control plane; refusing to remove it"))
+        else:
+            removals.append((relative, target, Path(owned_source)))
+            changes.append(PlannedChange("remove", relative, "no longer selected"))
+            released.append(relative)
+
     exclude = _exclude_path(root)
-    original_exclude = exclude.read_bytes() if exclude.exists() else b""
-    desired_entries = [_exclude_line(item.path) for item in plan if item.action != "unchanged"]
-    desired_entries.extend(_exclude_line(relative) for relative in files)
-    desired_entries.extend(_exclude_line(relative) for relative in links)
-    desired_entries.extend(_exclude_line(relative) for relative in state.owned_outputs)
-    desired_entries.extend(_exclude_line(relative) for relative in state.owned_links)
-    new_entries = sorted(set(desired_entries))
-    updated_exclude = _exclude_content(original_exclude, new_entries)
-    if updated_exclude != original_exclude:
-        existing_entries = set(original_exclude.splitlines())
-        additions = [
-            f"+{entry}"
-            for entry in new_entries
-            if entry.encode("ascii") not in existing_entries
-        ]
-        plan.append(
-            PlannedChange(
-                "exclude",
-                "Git info/exclude",
-                "anchored entries for engine-owned outputs",
-                "\n".join(additions),
-            )
-        )
-    return plan
+    existed = exclude.exists()
+    base = exclude.read_bytes() if existed else b""
+    other_owned, other_required = _shared_worktree_exclude_ownership(root, exclude)
+    required = {_exclude_line(relative) for relative in owned_links}
+    released_lines = {_exclude_line(relative) for relative in released}
+    removable = sorted(((set(state.owned_excludes) | other_owned) & released_lines) - other_required - required)
+    present = {line.rstrip(b"\r\n") for line in base.splitlines()}
+    updated = _exclude_content(_exclude_content(base, sorted(required)), removable, remove=True)
+    added = sorted(entry for entry in required if entry.encode("utf-8") not in present)
+    if updated != base:
+        removed_now = [entry for entry in removable if entry.encode("utf-8") in present]
+        detail = " ".join([f"+{entry}" for entry in added] + [f"-{entry}" for entry in removed_now])
+        changes.append(PlannedChange("create" if added else "remove", "Git info/exclude", detail))
+    owned_excludes = sorted((set(state.owned_excludes) | set(added)) - set(removable))
 
-
-def plan_project(path: str | Path) -> list[PlannedChange]:
-    root, state = _ensure_repo_state(path)
-    return _plan_for_state(root, state)
-
-
-def apply_project(path: str | Path, *, expected_plan: tuple[str, ...] | None = None) -> ApplyResult:
-    root, state = _ensure_repo_state(path)
-    plan = _plan_for_state(root, state)
-    if expected_plan is not None and tuple(item.display() for item in plan) != expected_plan:
-        raise ControlPlaneError("The plan changed since preview; review it again before applying.")
-    files, links = _desired_content(state)
-    exclude = _exclude_path(root)
-    original_exclude = exclude.read_bytes() if exclude.exists() else b""
-    desired_entries = sorted(
-        {
-            _exclude_line(relative)
-            for relative in list(files) + list(links) + list(state.owned_outputs) + list(state.owned_links)
-        }
+    return _Plan(
+        changes=changes,
+        creates=creates,
+        removals=removals,
+        unchanged=unchanged,
+        owned_links=owned_links,
+        owned_excludes=owned_excludes,
+        exclude_path=exclude,
+        exclude_existed=existed,
+        exclude_base=base,
+        exclude_updated=updated,
     )
-    new_exclude = _exclude_content(original_exclude, desired_entries)
 
+
+def plan_project(path: str | Path, *, catalog: Catalog | None = None) -> list[PlannedChange]:
+    """Preview the changes. `catalog` defaults to the catalog folder; tests pass a temporary one."""
+    root, state = _ensure_repo_state(path)
+    return _build_plan(root, state, _resolve_catalog(catalog)).changes
+
+
+def _rollback(steps: list[Callable[[], None]], failure: BaseException, message: str) -> None:
+    errors: list[str] = []
+    for step in reversed(steps):
+        try:
+            step()
+        except (OSError, ControlPlaneError) as exc:
+            errors.append(str(exc))
+    if errors:
+        raise ControlPlaneError(f"{message}: " + "; ".join(errors)) from failure
+
+
+def apply_project(
+    path: str | Path,
+    *,
+    expected_plan: tuple[str, ...] | None = None,
+    catalog: Catalog | None = None,
+) -> ApplyResult:
+    """Apply the plan. `catalog` defaults to the catalog folder; tests pass a temporary one."""
+    root, state = _ensure_repo_state(path)
+    plan = _build_plan(root, state, _resolve_catalog(catalog))
+    if expected_plan is not None and tuple(change.display() for change in plan.changes) != expected_plan:
+        raise ControlPlaneError("The plan changed since preview; review it again before applying.")
+    conflicts = [change for change in plan.changes if change.action == "conflict"]
+    if conflicts:
+        raise ControlPlaneError("; ".join(f"{change.path}: {change.detail}" for change in conflicts))
+
+    state.owned_links = plan.owned_links
+    state.owned_excludes = plan.owned_excludes
     previous_state_path = _state_path(root)
     previous_state = previous_state_path.read_bytes() if previous_state_path.exists() else None
-    originals: dict[Path, bytes | None] = {}
-    created_links: list[Path] = []
+    undo: list[Callable[[], None]] = []
     changed: list[str] = []
-    unchanged: list[str] = []
     try:
-        for relative, content in sorted(files.items()):
-            target = _safe_repo_path(root, relative)
-            if os.path.lexists(target) and _is_reparse(target):
-                raise ControlPlaneError(f"Generated file became a link during apply: {relative}")
-            if target.is_file() and target.read_bytes() == content:
-                unchanged.append(relative)
-                state.owned_outputs[relative] = _file_digest(content)
-                continue
-            originals[target] = target.read_bytes() if target.is_file() else None
-            _atomic_write(target, content)
-            state.owned_outputs[relative] = _file_digest(content)
+        for relative, target, source in plan.removals:
+            _remove_link(target)
+            undo.append(partial(_create_link, target, source))
             changed.append(relative)
-        for relative, source in sorted(links.items()):
-            target = _safe_repo_path(root, relative, allow_leaf_reparse=True)
-            if os.path.lexists(target):
-                if _junction_target(target) != _expected_junction_target(source):
-                    raise ControlPlaneError(f"Skill junction changed during apply: {relative}")
-                unchanged.append(relative)
-                state.owned_links[relative] = str(source.absolute())
-                continue
-            _create_junction(target, source)
-            created_links.append(target)
-            state.owned_links[relative] = str(source.absolute())
+        for relative, target, source in plan.creates:
+            _create_link(target, source)
+            undo.append(partial(_remove_link, target))
             changed.append(relative)
-        if new_exclude != original_exclude:
-            originals[exclude] = original_exclude if exclude.exists() else None
-            _atomic_write(exclude, new_exclude)
+        if plan.exclude_updated != plan.exclude_base:
+            _atomic_write(plan.exclude_path, plan.exclude_updated)
+            undo.append(partial(_restore_file, plan.exclude_path, plan.exclude_base if plan.exclude_existed else None))
             changed.append("Git info/exclude")
-        original_lines = set(original_exclude.splitlines())
-        state.owned_excludes = sorted(
-            set(state.owned_excludes)
-            | {
-                _exclude_line(relative)
-                for relative in list(files) + list(links)
-                if _exclude_line(relative).encode("ascii") not in original_lines
-            }
-        )
+        undo.append(partial(_restore_file, previous_state_path, previous_state))
         _save_state(state)
     except BaseException as failure:
-        rollback_errors: list[str] = []
-        for link in reversed(created_links):
-            try:
-                link.rmdir()
-            except OSError as exc:
-                rollback_errors.append(f"{link.name}: {exc}")
-        for target, content in reversed(list(originals.items())):
-            try:
-                if content is None:
-                    target.unlink(missing_ok=True)
-                else:
-                    _atomic_write(target, content)
-            except (OSError, ControlPlaneError) as exc:
-                rollback_errors.append(f"{target.name}: {exc}")
-        try:
-            if previous_state is None:
-                previous_state_path.unlink(missing_ok=True)
-            else:
-                _atomic_write(previous_state_path, previous_state)
-        except (OSError, ControlPlaneError) as exc:
-            rollback_errors.append(f"{previous_state_path.name}: {exc}")
-        if rollback_errors:
-            raise ControlPlaneError(
-                "Apply failed and rollback was incomplete: " + "; ".join(rollback_errors)
-            ) from failure
+        _rollback(undo, failure, "Apply failed and rollback was incomplete")
         raise
-    if not plan:
-        return ApplyResult((), tuple(unchanged))
-    return ApplyResult(tuple(changed), tuple(unchanged))
+    return ApplyResult(tuple(changed), tuple(plan.unchanged))
 
 
 def status_project(path: str | Path) -> list[str]:
     root, state = _ensure_repo_state(path)
-    _validate_profile_shape(state)
-    rows = [f"Project: {root}", f"Mode: {state.mode}", f"Stack modules: {', '.join(state.stacks) or 'none'}", f"Clients: {', '.join(state.clients) or 'none'}"]
-    for relative, digest in sorted(state.owned_outputs.items()):
-        target = _safe_repo_path(root, relative, allow_leaf_reparse=True)
-        if not os.path.lexists(target):
-            status = "missing"
-        elif _is_reparse(target):
-            status = "unexpected link"
-        elif not target.is_file():
-            status = "unexpected path"
-        elif _file_digest(target.read_bytes()) == digest:
-            status = "owned"
-        else:
-            status = "modified"
-        rows.append(f"{status:14} {relative}")
+    override_count = sum(len(entries) for entries in state.overrides.values())
+    rows = [f"Project: {root}", f"Mode: {state.mode}", f"Project overrides: {override_count}"]
     for relative, source in sorted(state.owned_links.items()):
         target = _safe_repo_path(root, relative, allow_leaf_reparse=True)
         if not os.path.lexists(target):
             status = "missing"
-        elif _junction_target(target) == _expected_junction_target(Path(source)):
-            status = "junction ok"
+        elif _owned_link_intact(target, Path(source)):
+            status = "ok"
         else:
-            status = "changed link"
-        rows.append(f"{status:14} {relative}")
-    if not state.owned_outputs and not state.owned_links:
-        rows.append("No generated files or skill junctions are owned yet.")
+            status = "changed"
+        rows.append(f"{status:10} {relative}")
+    if not state.owned_links:
+        rows.append("No engine-owned links yet.")
     return rows
 
 
@@ -950,8 +873,7 @@ def _shared_worktree_exclude_ownership(root: Path, exclude: Path) -> tuple[set[s
     if not os.path.lexists(state_directory):
         return set(), set()
     _assert_no_reparse_components(state_directory)
-    current_state_path = _state_path(root)
-    current_path_key = os.path.normcase(os.path.abspath(current_state_path))
+    current_path_key = os.path.normcase(os.path.abspath(_state_path(root)))
     exclude_key = os.path.normcase(os.path.abspath(exclude))
     owned_entries: set[str] = set()
     required_entries: set[str] = set()
@@ -965,11 +887,9 @@ def _shared_worktree_exclude_ownership(root: Path, exclude: Path) -> tuple[set[s
             raise ControlPlaneError(
                 f"Cannot verify shared worktree exclusions because project state is unreadable: {state_path.name}"
             ) from exc
-        if (
-            not isinstance(data, dict)
-            or data.get("version") != STATE_VERSION
-            or not isinstance(data.get("repo_root"), str)
-        ):
+        if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
+            continue
+        if not isinstance(data.get("repo_root"), str):
             raise ControlPlaneError(
                 f"Cannot verify shared worktree exclusions because project state is invalid: {state_path.name}"
             )
@@ -988,120 +908,50 @@ def _shared_worktree_exclude_ownership(root: Path, exclude: Path) -> tuple[set[s
         if os.path.normcase(os.path.abspath(other_exclude)) != exclude_key:
             continue
         owned_entries.update(other_state.owned_excludes)
-        required_entries.update(_exclude_line(relative) for relative in other_state.owned_outputs)
         required_entries.update(_exclude_line(relative) for relative in other_state.owned_links)
     return owned_entries, required_entries
 
 
 def clean_project(path: str | Path) -> tuple[str, ...]:
     root, state = _ensure_repo_state(path)
-    files_to_remove: list[Path] = []
-    links_to_remove: list[tuple[Path, Path]] = []
-    for relative, digest in state.owned_outputs.items():
-        target = _safe_repo_path(root, relative)
-        if not os.path.lexists(target):
-            continue
-        if _tracked(root, relative):
-            raise ControlPlaneError(f"Refusing to remove a tracked path: {relative}")
-        if _is_reparse(target) or not target.is_file() or _file_digest(target.read_bytes()) != digest:
-            raise ControlPlaneError(f"Refusing to remove changed engine-owned file: {relative}")
-        files_to_remove.append(target)
-    for relative, source in state.owned_links.items():
+    removals: list[tuple[str, Path, Path]] = []
+    for relative, source in sorted(state.owned_links.items()):
         target = _safe_repo_path(root, relative, allow_leaf_reparse=True)
         if not os.path.lexists(target):
             continue
         if _tracked(root, relative):
             raise ControlPlaneError(f"Refusing to remove a tracked path: {relative}")
-        if _junction_target(target) != _expected_junction_target(Path(source)):
-            raise ControlPlaneError(f"Refusing to remove changed skill junction: {relative}")
-        links_to_remove.append((target, Path(source)))
+        if not _owned_link_intact(target, Path(source)):
+            raise ControlPlaneError(f"Refusing to remove changed engine-owned link: {relative}")
+        removals.append((relative, target, Path(source)))
+
     exclude = _exclude_path(root)
-    original_exclude = exclude.read_bytes() if exclude.exists() else b""
+    existed = exclude.exists()
+    original = exclude.read_bytes() if existed else b""
     other_owned, other_required = _shared_worktree_exclude_ownership(root, exclude)
     current_owned = set(state.owned_excludes)
-    globally_owned = current_owned | other_owned
-    removable_entries = sorted(globally_owned - other_required)
-    preserved_current = sorted(current_owned & other_required)
-    new_exclude = _exclude_content(original_exclude, removable_entries, remove=True)
+    removable = sorted((current_owned | other_owned) - other_required)
+    preserved = sorted(current_owned & other_required)
+    updated = _exclude_content(original, removable, remove=True)
+
     previous_state_path = _state_path(root)
     previous_state = previous_state_path.read_bytes() if previous_state_path.exists() else None
-    removed_files: list[tuple[Path, bytes]] = []
-    removed_links: list[tuple[Path, Path]] = []
+    undo: list[Callable[[], None]] = []
     changed: list[str] = []
     try:
-        for target in files_to_remove:
-            content = target.read_bytes()
-            target.unlink()
-            removed_files.append((target, content))
-            changed.append(target.relative_to(root).as_posix())
-        for target, link_target in links_to_remove:
-            target.rmdir()
-            removed_links.append((target, link_target))
-            changed.append(target.relative_to(root).as_posix())
-        if new_exclude != original_exclude:
-            _atomic_write(exclude, new_exclude)
+        for relative, target, source in removals:
+            _remove_link(target)
+            undo.append(partial(_create_link, target, source))
+            changed.append(relative)
+        if updated != original:
+            _atomic_write(exclude, updated)
+            undo.append(partial(_restore_file, exclude, original if existed else None))
             changed.append("Git info/exclude")
-        state.owned_outputs.clear()
-        state.owned_links.clear()
-        state.owned_excludes = preserved_current
+        state.owned_links = {}
+        state.owned_excludes = preserved
+        undo.append(partial(_restore_file, previous_state_path, previous_state))
         _save_state(state)
     except BaseException as failure:
-        rollback_errors: list[str] = []
-        for target, content in removed_files:
-            try:
-                _atomic_write(target, content)
-            except (OSError, ControlPlaneError) as exc:
-                rollback_errors.append(f"{target.name}: {exc}")
-        for target, link_target in removed_links:
-            try:
-                _assert_skill_tree(link_target)
-                _create_junction(target, link_target)
-            except ControlPlaneError as exc:
-                rollback_errors.append(f"{target.name}: {exc}")
-        if original_exclude != new_exclude:
-            try:
-                _atomic_write(exclude, original_exclude)
-            except (OSError, ControlPlaneError) as exc:
-                rollback_errors.append(f"{exclude.name}: {exc}")
-        try:
-            if previous_state is None:
-                previous_state_path.unlink(missing_ok=True)
-            else:
-                _atomic_write(previous_state_path, previous_state)
-        except (OSError, ControlPlaneError) as exc:
-            rollback_errors.append(f"{previous_state_path.name}: {exc}")
-        if rollback_errors:
-            raise ControlPlaneError(
-                "Cleanup failed and rollback was incomplete: " + "; ".join(rollback_errors)
-            ) from failure
+        _rollback(undo, failure, "Cleanup failed and rollback was incomplete")
         raise
     return tuple(changed)
-
-
-def import_skill(name: str, source_directory: str | Path) -> Path:
-    try:
-        validate_identifier(name)
-    except CatalogError as exc:
-        raise ControlPlaneError(str(exc)) from exc
-    source = Path(source_directory).expanduser().absolute()
-    if not os.path.lexists(source):
-        raise ControlPlaneError("The skill source must be a regular directory.")
-    _assert_no_reparse_components(source)
-    if not source.is_dir():
-        raise ControlPlaneError("The skill source must be a regular directory.")
-    _assert_skill_tree(source)
-    destination_root = skill_store()
-    _assert_no_reparse_components(destination_root)
-    destination_root.mkdir(parents=True, exist_ok=True)
-    _assert_no_reparse_components(destination_root)
-    destination = destination_root / name
-    if os.path.lexists(destination):
-        raise ControlPlaneError(f"A skill named {name} already exists in the neutral store.")
-    if source == destination or source.is_relative_to(destination_root):
-        raise ControlPlaneError("Import from outside the neutral skill store.")
-    with tempfile.TemporaryDirectory(prefix=".skill-import-", dir=destination_root) as staging:
-        staged = Path(staging) / name
-        shutil.copytree(source, staged, symlinks=False)
-        _assert_skill_tree(staged)
-        os.replace(staged, destination)
-    return destination

@@ -1,0 +1,13 @@
+name = "analyst"
+description = "Define the product and its specs before any code is written."
+guidance = """
+Define the product before anything is built. Do not implement the product in this mode; prototypes are throwaway artifacts to react to.
+Start by grilling the idea until the problem, users, scope, and non-goals are clear. Use grill-with-docs when the project should keep a glossary and decision records as they settle.
+Research the facts a decision depends on instead of assuming them, and explain unfamiliar concepts before relying on them.
+Once the destination is clear, turn it into a spec and tickets. For work too large for one session, map it with wayfinder and resolve one decision ticket at a time.
+Surface open questions instead of guessing; use a questionnaire when the user must answer them.
+"""
+agents = ["reviewer.md"]
+instructions = ["quality.md"]
+targets = ["agents"]
+skills = ["grilling", "grill-me", "grill-with-docs", "domain-modeling", "wayfinder", "prototype", "research", "teacher", "to-questionnaire", "to-spec", "to-tickets", "setup-matt-pocock-skills"]

@@ -1,0 +1,41 @@
+{
+  "expectations": [
+    {
+      "passed": true,
+      "evidence": "The output opens by contrasting variables moving together with one change producing another.",
+      "text": "Defines and contrasts correlation and causation in beginner-friendly language."
+    },
+    {
+      "passed": true,
+      "evidence": "It uses the ice-cream/drowning example and explains heat/season as a common cause; it also discusses reverse causality.",
+      "text": "Uses examples to show that correlation alone does not establish causality and explains at least one alternative explanation, such as a confounding factor or reverse causality."
+    },
+    {
+      "passed": true,
+      "evidence": "It defines confounders and Pearson correlation, explains study design and lists errors including causal inference from association, reverse causality and ecological fallacy.",
+      "text": "Explains relevant technical terms at first use and addresses common reasoning errors."
+    },
+    {
+      "passed": true,
+      "evidence": "It repeatedly states that association alone is not causal proof and qualifies causal claims by study design and assumptions.",
+      "text": "Keeps the explanation logically accurate and does not claim that correlation proves causality."
+    }
+  ],
+  "user_notes_summary": {
+    "workarounds": [],
+    "needs_review": [],
+    "uncertainties": [
+      "Subagent token and exact duration telemetry were not included in the available task results."
+    ]
+  },
+  "claims": [],
+  "summary": {
+    "passed": 4,
+    "pass_rate": 1.0,
+    "total": 4,
+    "failed": 0
+  },
+  "execution_metrics": {
+    "output_chars": 2674
+  }
+}

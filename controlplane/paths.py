@@ -16,9 +16,5 @@ def data_root() -> Path:
     return Path(base) / "da-agents-control-plane" if base else Path.home() / ".local" / "share" / "da-agents-control-plane"
 
 
-def skill_store() -> Path:
-    return data_root() / "skills"
-
-
 def project_state_directory() -> Path:
     return data_root() / "projects"

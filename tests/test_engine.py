@@ -7,18 +7,26 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from controlplane.catalog import scan_catalog
 from controlplane.engine import (
-    _create_junction,
     ControlPlaneError,
+    _create_junction,
     adopt_project,
     apply_project,
     clean_project,
     clone_project,
-    configure_project,
-    import_skill,
+    desired_links,
+    get_project_overrides,
     plan_project,
+    save_project_overrides,
+    set_mode,
+    status_project,
 )
 from controlplane.paths import project_state_directory
+
+SKILL = "test-driven-design"
+LINK_REVIEWER = ".agents/agents/reviewer.md"
+LINK_SKILL = f".agents/skills/{SKILL}"
 
 
 class EngineTests(unittest.TestCase):
@@ -35,202 +43,206 @@ class EngineTests(unittest.TestCase):
         self.home_patch = patch.dict(os.environ, {"DA_CONTROLPLANE_HOME": str(self.home)})
         self.home_patch.start()
         self.addCleanup(self.home_patch.stop)
+        self.catalog = self.write_catalog()
+        self.catalog_skill = self.catalog.root / "skills" / SKILL
+        self.catalog_reviewer = self.catalog.root / "agents" / "reviewer.md"
+        self.junction = self.repo / ".agents" / "skills" / SKILL
+        self.hard_link = self.repo / ".agents" / "agents" / "reviewer.md"
+        self.exclude = self.repo / ".git" / "info" / "exclude"
 
-    def test_preview_and_apply_generate_machine_owned_guidance(self) -> None:
-        adopt_project(self.repo)
-        plan = plan_project(self.repo)
-        self.assertEqual([change.action for change in plan], ["create", "exclude"])
-        self.assertIn("Make the smallest complete change", "\n".join(change.display() for change in plan))
-        self.assertIn("+/.github/instructions/da-control-plane.instructions.md", "\n".join(change.display() for change in plan))
-        result = apply_project(self.repo)
-        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
-        self.assertTrue(output.is_file())
-        self.assertIn("## MVP", output.read_text(encoding="utf-8"))
-        self.assertIn('applyTo: "**"', output.read_text(encoding="utf-8"))
-        self.assertIn(".github/instructions/da-control-plane.instructions.md", result.changed)
-        exclude = self.repo / ".git" / "info" / "exclude"
-        self.assertIn(b"/.github/instructions/da-control-plane.instructions.md", exclude.read_bytes())
-        status = subprocess.run(
-            ["git", "-C", str(self.repo), "status", "--porcelain"],
-            check=True,
-            capture_output=True,
+    def write_catalog(self):
+        root = self.base / "catalog"
+        skill = root / "skills" / SKILL
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("# Test-driven design\n", encoding="utf-8")
+        (root / "agents").mkdir()
+        (root / "agents" / "reviewer.md").write_text("# Reviewer\n", encoding="utf-8")
+        modes = root / "modes"
+        modes.mkdir()
+        (modes / "mvp.toml").write_text(
+            f'name = "MVP"\ndescription = "Default set."\nskills = ["{SKILL}/"]\nagents = ["reviewer.md"]\n',
+            encoding="utf-8",
         )
-        self.assertEqual(status.stdout, b"")
+        (modes / "hardening.toml").write_text(
+            'name = "Hardening"\ndescription = "Review set."\nagents = ["reviewer.md"]\n',
+            encoding="utf-8",
+        )
+        return scan_catalog(root)
 
-    def test_profile_composes_mode_stacks_and_client_specific_artifacts(self) -> None:
-        instructions = self.repo / "AGENTS.md"
-        instructions.write_text("repository-owned instructions\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(self.repo), "add", "AGENTS.md"], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "instructions"], check=True)
+    def git(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(["git", "-C", str(cwd or self.repo), *args], check=True, capture_output=True)
+
+    def commit_file(self, relative: str, content: str) -> None:
+        path = self.repo.joinpath(*relative.split("/"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        self.git("add", "--", relative)
+        self.git("commit", "--quiet", "-m", "fixture")
+
+    def state_file(self) -> Path:
+        return next(project_state_directory().glob("*.json"))
+
+    def test_preview_and_apply_link_selected_entries_to_catalog(self) -> None:
         adopt_project(self.repo)
-        configure_project(
-            self.repo,
-            mode="hardening",
-            stacks=["python"],
-            clients=["copilot", "claude", "cursor"],
-            include=["instructions:quality", "agents:reviewer"],
-            exclude=["instructions:quality"],
+        plan = plan_project(self.repo, catalog=self.catalog)
+        self.assertEqual(
+            {(change.action, change.path) for change in plan},
+            {("create", LINK_REVIEWER), ("create", LINK_SKILL), ("create", "Git info/exclude")},
         )
-        apply_project(self.repo)
-        copilot_instructions = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
-        claude_agent = self.repo / ".claude" / "agents" / "da-control-plane.md"
-        cursor_rules = self.repo / ".cursor" / "rules" / "da-control-plane.mdc"
-        content = copilot_instructions.read_text(encoding="utf-8")
-        self.assertIn("## Hardening", content)
-        self.assertIn("## Python", content)
-        self.assertNotIn("## Reviewable changes", content)
-        self.assertTrue(claude_agent.is_file())
-        self.assertIn("name: da-control-plane", claude_agent.read_text(encoding="utf-8"))
-        self.assertTrue(cursor_rules.is_file())
-        self.assertEqual(instructions.read_text(encoding="utf-8"), "repository-owned instructions\n")
+        result = apply_project(self.repo, catalog=self.catalog)
+        self.assertIn(LINK_REVIEWER, result.changed)
+        self.assertTrue(self.junction.is_junction())
+        self.assertTrue(os.path.samefile(self.junction, self.catalog_skill))
+        self.assertTrue(os.path.samefile(self.hard_link, self.catalog_reviewer))
+        self.assertEqual(self.hard_link.read_text(encoding="utf-8"), "# Reviewer\n")
+        self.assertIn(b"/" + LINK_REVIEWER.encode(), self.exclude.read_bytes())
+        self.assertEqual(sum(row.startswith("ok") for row in status_project(self.repo)), 2)
+        self.assertEqual(self.git("status", "--porcelain").stdout, b"")
+
+    def test_hard_link_failure_raises_without_copying(self) -> None:
+        adopt_project(self.repo)
+        with patch("controlplane.engine.os.link", side_effect=OSError(18, "Invalid cross-device link")):
+            with self.assertRaisesRegex(ControlPlaneError, "same drive"):
+                apply_project(self.repo, catalog=self.catalog)
+        self.assertFalse(os.path.lexists(self.hard_link))
 
     def test_apply_is_idempotent_and_preserves_existing_excludes(self) -> None:
-        info_exclude = self.repo / ".git" / "info" / "exclude"
-        info_exclude.write_bytes(b"# keep this comment\n*.local\n")
+        self.exclude.write_bytes(b"# keep this comment\n*.local\n")
         adopt_project(self.repo)
-        apply_project(self.repo)
-        second = apply_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        second = apply_project(self.repo, catalog=self.catalog)
         self.assertFalse(second.changed)
-        self.assertTrue(second.unchanged)
-        contents = info_exclude.read_bytes()
+        self.assertEqual(set(second.unchanged), {LINK_REVIEWER, LINK_SKILL})
+        contents = self.exclude.read_bytes()
         self.assertTrue(contents.startswith(b"# keep this comment\n*.local\n"))
-        self.assertEqual(contents.count(b"/.github/instructions/da-control-plane.instructions.md"), 1)
+        self.assertEqual(contents.count(b"/" + LINK_REVIEWER.encode()), 1)
 
     def test_apply_refuses_a_plan_changed_after_preview(self) -> None:
         adopt_project(self.repo)
-        expected = tuple(change.display() for change in plan_project(self.repo))
-        configure_project(self.repo, mode="hardening")
+        expected = tuple(change.display() for change in plan_project(self.repo, catalog=self.catalog))
+        set_mode(self.repo, "hardening", catalog=self.catalog)
         with self.assertRaisesRegex(ControlPlaneError, "plan changed since preview"):
-            apply_project(self.repo, expected_plan=expected)
-        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
-        self.assertFalse(output.exists())
+            apply_project(self.repo, expected_plan=expected, catalog=self.catalog)
+        self.assertFalse(os.path.lexists(self.hard_link))
 
     def test_tracked_collision_is_refused_without_modification(self) -> None:
-        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
-        output.parent.mkdir(parents=True)
-        output.write_text("repository-owned instructions\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(self.repo), "add", str(output.relative_to(self.repo))], check=True)
+        self.hard_link.parent.mkdir(parents=True)
+        self.hard_link.write_text("repository-owned reviewer\n", encoding="utf-8")
+        self.git("add", "--", LINK_REVIEWER)
         adopt_project(self.repo)
         with self.assertRaisesRegex(ControlPlaneError, "tracked by Git"):
-            apply_project(self.repo)
-        self.assertEqual(output.read_text(encoding="utf-8"), "repository-owned instructions\n")
+            apply_project(self.repo, catalog=self.catalog)
+        self.assertEqual(self.hard_link.read_text(encoding="utf-8"), "repository-owned reviewer\n")
 
     def test_path_tracked_in_head_is_not_recreated_after_staged_deletion(self) -> None:
-        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
-        output.parent.mkdir(parents=True)
-        output.write_text("committed repository instructions\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "fixture"], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "rm", "--quiet", str(output.relative_to(self.repo))], check=True)
+        self.commit_file(LINK_REVIEWER, "committed reviewer\n")
+        self.git("rm", "--quiet", "--", LINK_REVIEWER)
         adopt_project(self.repo)
         with self.assertRaisesRegex(ControlPlaneError, "tracked by Git"):
-            apply_project(self.repo)
-        self.assertFalse(output.exists())
+            apply_project(self.repo, catalog=self.catalog)
+        self.assertFalse(os.path.lexists(self.hard_link))
 
     @unittest.skipUnless(os.name == "nt", "Windows tracked paths are case-insensitive")
     def test_differently_cased_head_path_is_not_recreated(self) -> None:
-        relative = ".GITHUB/INSTRUCTIONS/DA-CONTROL-PLANE.INSTRUCTIONS.MD"
-        tracked = self.repo.joinpath(*relative.split("/"))
-        tracked.parent.mkdir(parents=True)
-        tracked.write_text("committed instructions\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(self.repo), "add", "--", relative], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "upper-case path"], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "rm", "--quiet", "--", relative], check=True)
+        relative = ".AGENTS/AGENTS/REVIEWER.MD"
+        self.commit_file(relative, "committed reviewer\n")
+        self.git("rm", "--quiet", "--", relative)
         adopt_project(self.repo)
         with self.assertRaisesRegex(ControlPlaneError, "tracked by Git"):
-            apply_project(self.repo)
-        self.assertFalse((self.repo / ".github" / "instructions" / "da-control-plane.instructions.md").exists())
+            apply_project(self.repo, catalog=self.catalog)
+        self.assertFalse(os.path.lexists(self.hard_link))
 
-    def test_clean_removes_owned_outputs_and_leaves_other_excludes(self) -> None:
-        info_exclude = self.repo / ".git" / "info" / "exclude"
-        info_exclude.write_bytes(b"*.local\n")
+    def test_unmanaged_file_at_target_is_a_conflict_not_overwritten(self) -> None:
+        self.hard_link.parent.mkdir(parents=True)
+        self.hard_link.write_text("my own file\n", encoding="utf-8")
         adopt_project(self.repo)
-        apply_project(self.repo)
-        removed = clean_project(self.repo)
-        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
-        self.assertFalse(output.exists())
-        self.assertIn(".github/instructions/da-control-plane.instructions.md", removed)
-        self.assertEqual(info_exclude.read_bytes(), b"*.local\n")
+        with self.assertRaisesRegex(ControlPlaneError, "not engine-owned"):
+            apply_project(self.repo, catalog=self.catalog)
+        self.assertEqual(self.hard_link.read_text(encoding="utf-8"), "my own file\n")
+        self.assertEqual(self.catalog_reviewer.read_text(encoding="utf-8"), "# Reviewer\n")
 
-    def test_skill_junction_targets_neutral_store_and_clean_keeps_source(self) -> None:
-        skill_source = self.base / "source-skill"
-        skill_source.mkdir()
-        (skill_source / "SKILL.md").write_text("# Fixture skill\n", encoding="utf-8")
-        imported = import_skill("fixture-skill", skill_source)
-        configure_project(
-            self.repo,
-            clients=["copilot"],
-            include=["skills:fixture-skill"],
-        )
-        result = apply_project(self.repo)
-        self.assertIn(".github/skills/fixture-skill", result.changed)
-        junction = self.repo / ".github" / "skills" / "fixture-skill"
-        self.assertTrue(junction.is_dir())
-        self.assertTrue(junction.is_junction())
-        self.assertTrue(os.path.samefile(junction, imported))
-        clean_project(self.repo)
-        self.assertTrue((imported / "SKILL.md").is_file())
-        self.assertFalse(os.path.lexists(junction))
+    def test_clean_removes_hard_link_and_keeps_catalog_file(self) -> None:
+        adopt_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        removed = clean_project(self.repo)
+        self.assertIn(LINK_REVIEWER, removed)
+        self.assertFalse(os.path.lexists(self.hard_link))
+        self.assertEqual(self.catalog_reviewer.read_text(encoding="utf-8"), "# Reviewer\n")
+
+    def test_clean_removes_junction_and_leaves_other_excludes(self) -> None:
+        self.exclude.write_bytes(b"*.local\n")
+        adopt_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        removed = clean_project(self.repo)
+        self.assertIn(LINK_SKILL, removed)
+        self.assertFalse(os.path.lexists(self.junction))
+        self.assertTrue((self.catalog_skill / "SKILL.md").is_file())
+        self.assertEqual(self.exclude.read_bytes(), b"*.local\n")
 
     @unittest.skipUnless(os.name == "nt", "NTFS short-name aliases are Windows-specific")
-    def test_skill_junction_short_path_alias_is_idempotent_and_cleanable(self) -> None:
-        skill_source = self.base / "aliased-source-skill"
-        skill_source.mkdir()
-        (skill_source / "SKILL.md").write_text("# Fixture skill\n", encoding="utf-8")
-        long_home = self.home.resolve()
-        with patch.dict(os.environ, {"DA_CONTROLPLANE_HOME": str(long_home)}):
-            imported = import_skill("aliased-skill", skill_source)
-            buffer = ctypes.create_unicode_buffer(32768)
-            get_short_path = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
-            get_short_path.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
-            get_short_path.restype = ctypes.c_uint32
-            length = get_short_path(str(imported), buffer, len(buffer))
-            if not length:
-                self.skipTest("Windows did not provide an 8.3 path alias for the temporary skill store.")
-            short_target = Path(buffer.value)
-            if os.path.normcase(str(short_target)) == os.path.normcase(str(imported)):
-                self.skipTest("8.3 aliases are disabled for the temporary skill store.")
-            configure_project(
-                self.repo,
-                clients=["copilot"],
-                include=["skills:aliased-skill"],
-            )
-            first = apply_project(self.repo)
-            self.assertTrue(first.changed)
-            junction = self.repo / ".github" / "skills" / "aliased-skill"
-            junction.rmdir()
-            _create_junction(junction, short_target)
-            state_file = next(project_state_directory().glob("*.json"))
-            state = json.loads(state_file.read_text(encoding="utf-8"))
-            state["owned_links"][".github/skills/aliased-skill"] = str(short_target)
-            state_file.write_text(json.dumps(state), encoding="utf-8")
+    def test_junction_short_path_alias_is_idempotent_and_cleanable(self) -> None:
+        buffer = ctypes.create_unicode_buffer(32768)
+        get_short_path = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+        get_short_path.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        get_short_path.restype = ctypes.c_uint32
+        length = get_short_path(str(self.catalog_skill), buffer, len(buffer))
+        if not length:
+            self.skipTest("Windows did not provide an 8.3 path alias for the temporary catalog.")
+        short_target = Path(buffer.value)
+        if os.path.normcase(str(short_target)) == os.path.normcase(str(self.catalog_skill)):
+            self.skipTest("8.3 aliases are disabled for the temporary catalog.")
+        adopt_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        self.junction.rmdir()
+        _create_junction(self.junction, short_target)
+        state_file = self.state_file()
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        state["owned_links"][LINK_SKILL] = str(short_target)
+        state_file.write_text(json.dumps(state), encoding="utf-8")
 
-            second = apply_project(self.repo)
-            self.assertFalse(second.changed)
-            self.assertTrue(second.unchanged)
+        second = apply_project(self.repo, catalog=self.catalog)
+        self.assertFalse(second.changed)
+        self.assertIn(LINK_SKILL, second.unchanged)
+        clean_project(self.repo)
+        self.assertTrue((self.catalog_skill / "SKILL.md").is_file())
+        self.assertFalse(os.path.lexists(self.junction))
+
+    def test_clean_refuses_replaced_hard_link(self) -> None:
+        adopt_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        self.hard_link.unlink()
+        self.hard_link.write_text("replacement\n", encoding="utf-8")
+        with self.assertRaisesRegex(ControlPlaneError, "Refusing to remove changed"):
             clean_project(self.repo)
-            self.assertTrue((imported / "SKILL.md").is_file())
-            self.assertFalse(os.path.lexists(junction))
+        self.assertEqual(self.hard_link.read_text(encoding="utf-8"), "replacement\n")
 
-    def test_invalid_selection_and_non_repository_are_rejected(self) -> None:
+    @unittest.skipUnless(os.name == "nt", "NTFS junctions are Windows-specific")
+    def test_clean_refuses_replaced_junction(self) -> None:
+        adopt_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        other = self.base / "other-source"
+        other.mkdir()
+        self.junction.rmdir()
+        _create_junction(self.junction, other)
+        with self.assertRaisesRegex(ControlPlaneError, "Refusing to remove changed"):
+            clean_project(self.repo)
+        self.assertTrue(os.path.lexists(self.junction))
+        self.assertTrue(other.is_dir())
+
+    def test_non_repository_is_rejected(self) -> None:
         with self.assertRaisesRegex(ControlPlaneError, "not inside a Git repository"):
             adopt_project(self.base)
+
+    def test_set_mode_rejects_unknown_mode(self) -> None:
         adopt_project(self.repo)
-        with self.assertRaisesRegex(ControlPlaneError, "category:id"):
-            configure_project(self.repo, include=["bad-selection"])
         with self.assertRaisesRegex(ControlPlaneError, "Unknown mode"):
-            configure_project(self.repo, mode="missing-mode")
+            set_mode(self.repo, "missing-mode", catalog=self.catalog)
 
     def test_clone_refuses_credentials_in_url_without_saving_them(self) -> None:
-        seed = self.repo / "seed.txt"
-        seed.write_text("fixture\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(self.repo), "add", "seed.txt"], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "seed"], check=True)
+        self.commit_file("seed.txt", "fixture\n")
         for index, query in enumerate(("sig=fixture-sas", "Signature=fixture-signature", "token=fixture-token")):
             destination = self.base / f"credential-clone-{index}"
-            with self.subTest(query=query), self.assertRaisesRegex(
-                ControlPlaneError, "query strings"
-            ):
+            with self.subTest(query=query), self.assertRaisesRegex(ControlPlaneError, "query strings"):
                 clone_project(f"{self.repo.as_uri()}?{query}", destination)
             self.assertFalse(destination.exists())
         with self.assertRaisesRegex(ControlPlaneError, "query strings"):
@@ -239,65 +251,41 @@ class EngineTests(unittest.TestCase):
 
         safe_destination = self.base / "safe-clone"
         clone_project(str(self.repo), safe_destination)
-        remote_url = subprocess.run(
-            ["git", "-C", str(safe_destination), "config", "--get", "remote.origin.url"],
-            check=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        ).stdout
+        remote_url = self.git("config", "--get", "remote.origin.url", cwd=safe_destination).stdout.decode("utf-8")
         self.assertNotRegex(remote_url.casefold(), r"(sig|signature|token|password)=")
 
     def test_clean_preserves_shared_exclude_entries_for_another_worktree(self) -> None:
-        seed = self.repo / "seed.txt"
-        seed.write_text("fixture\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(self.repo), "add", "seed.txt"], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "commit", "--quiet", "-m", "seed"], check=True)
+        self.commit_file("seed.txt", "fixture\n")
         linked = self.base / "linked-worktree"
-        subprocess.run(
-            ["git", "-C", str(self.repo), "worktree", "add", "--quiet", "--detach", str(linked), "HEAD"],
-            check=True,
-        )
+        self.git("worktree", "add", "--quiet", "--detach", str(linked), "HEAD")
         adopt_project(self.repo)
         adopt_project(linked)
-        apply_project(self.repo)
-        apply_project(linked)
-        first_exclude = subprocess.run(
-            ["git", "-C", str(self.repo), "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-        second_exclude = subprocess.run(
-            ["git", "-C", str(linked), "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
+        apply_project(self.repo, catalog=self.catalog)
+        apply_project(linked, catalog=self.catalog)
+        first_exclude = Path(
+            self.git("rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.decode("utf-8").strip()
+        )
+        second_exclude = Path(
+            self.git("rev-parse", "--path-format=absolute", "--git-path", "info/exclude", cwd=linked)
+            .stdout.decode("utf-8")
+            .strip()
+        )
         self.assertEqual(os.path.normcase(first_exclude), os.path.normcase(second_exclude))
 
         clean_project(self.repo)
-        expected_entry = b"/.github/instructions/da-control-plane.instructions.md"
-        self.assertIn(expected_entry, Path(first_exclude).read_bytes())
-        linked_status = subprocess.run(
-            ["git", "-C", str(linked), "status", "--porcelain", "--untracked-files=all"],
-            check=True,
-            capture_output=True,
-        ).stdout
-        self.assertEqual(linked_status, b"")
+        expected_entry = b"/" + LINK_REVIEWER.encode()
+        self.assertIn(expected_entry, first_exclude.read_bytes())
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all", cwd=linked).stdout, b"")
         clean_project(linked)
-        self.assertNotIn(expected_entry, Path(first_exclude).read_bytes())
+        self.assertNotIn(expected_entry, first_exclude.read_bytes())
 
     def test_malformed_state_collection_shapes_raise_control_plane_error(self) -> None:
         adopt_project(self.repo)
-        state_file = next((self.home / "projects").glob("*.json"))
+        state_file = self.state_file()
         baseline = json.loads(state_file.read_text(encoding="utf-8"))
         malformed = {
-            "include": [],
-            "exclude": [],
-            "stacks": {},
-            "clients": {},
-            "owned_outputs": [],
+            "mode": 3,
+            "overrides": [],
             "owned_links": [],
             "owned_excludes": {},
         }
@@ -309,14 +297,59 @@ class EngineTests(unittest.TestCase):
                 with self.assertRaises(ControlPlaneError):
                     adopt_project(self.repo)
 
-    def test_cleanup_refuses_modified_owned_file(self) -> None:
+    def test_state_version_two_round_trip(self) -> None:
         adopt_project(self.repo)
-        apply_project(self.repo)
-        output = self.repo / ".github" / "instructions" / "da-control-plane.instructions.md"
-        output.write_text("user change\n", encoding="utf-8")
-        with self.assertRaisesRegex(ControlPlaneError, "Refusing to remove changed"):
-            clean_project(self.repo)
-        self.assertEqual(output.read_text(encoding="utf-8"), "user change\n")
+        set_mode(self.repo, "hardening", catalog=self.catalog)
+        save_project_overrides(self.repo, "mvp", {("agents", "reviewer.md"): False}, catalog=self.catalog)
+        state = adopt_project(self.repo)
+        self.assertEqual(state.mode, "hardening")
+        self.assertEqual(state.overrides, {"mvp": {"agents:reviewer.md": False}})
+        self.assertEqual(json.loads(self.state_file().read_text(encoding="utf-8"))["version"], 2)
+
+    def test_old_version_state_is_discarded(self) -> None:
+        adopt_project(self.repo)
+        self.state_file().write_text(
+            json.dumps({"version": 1, "repo_root": str(self.repo), "mode": "hardening", "stacks": ["python"]}),
+            encoding="utf-8",
+        )
+        state = adopt_project(self.repo)
+        self.assertEqual(state.mode, "mvp")
+        self.assertEqual(state.owned_links, {})
+        self.assertTrue(status_project(self.repo))
+
+    def test_desired_links_cover_directory_and_file_entries_and_honour_overrides(self) -> None:
+        state = adopt_project(self.repo)
+        expected = {LINK_SKILL: self.catalog_skill, LINK_REVIEWER: self.catalog_reviewer}
+        self.assertEqual(desired_links(state, self.catalog), expected)
+        save_project_overrides(self.repo, "mvp", {("agents", "reviewer.md"): False}, catalog=self.catalog)
+        self.assertEqual(
+            desired_links(adopt_project(self.repo), self.catalog),
+            {LINK_SKILL: self.catalog_skill},
+        )
+
+    def test_overrides_are_isolated_per_project_and_mode(self) -> None:
+        other = self.base / "repo-two"
+        subprocess.run(["git", "init", "--quiet", str(other)], check=True)
+        adopt_project(self.repo)
+        adopt_project(other)
+        save_project_overrides(self.repo, "mvp", {("agents", "reviewer.md"): False}, catalog=self.catalog)
+        self.assertEqual(get_project_overrides(self.repo, "mvp"), {("agents", "reviewer.md"): False})
+        self.assertEqual(get_project_overrides(self.repo, "hardening"), {})
+        self.assertEqual(get_project_overrides(other, "mvp"), {})
+        save_project_overrides(self.repo, "mvp", {}, catalog=self.catalog)
+        self.assertEqual(get_project_overrides(self.repo, "mvp"), {})
+
+    def test_deselected_entry_is_removed_on_apply(self) -> None:
+        adopt_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        save_project_overrides(self.repo, "mvp", {("agents", "reviewer.md"): False}, catalog=self.catalog)
+        self.assertIn(("remove", LINK_REVIEWER), {(c.action, c.path) for c in plan_project(self.repo, catalog=self.catalog)})
+        result = apply_project(self.repo, catalog=self.catalog)
+        self.assertIn(LINK_REVIEWER, result.changed)
+        self.assertFalse(os.path.lexists(self.hard_link))
+        self.assertTrue(self.junction.is_junction())
+        self.assertTrue(self.catalog_reviewer.is_file())
+        self.assertNotIn(b"/" + LINK_REVIEWER.encode(), self.exclude.read_bytes())
 
 
 if __name__ == "__main__":

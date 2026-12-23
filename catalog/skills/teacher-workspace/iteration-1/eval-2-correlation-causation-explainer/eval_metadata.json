@@ -1,0 +1,11 @@
+{
+  "eval_name": "correlation-causation-explainer",
+  "prompt": "Spiegami la differenza tra correlazione e causalità, con esempi e gli errori più comuni.",
+  "assertions": [
+    "Defines and contrasts correlation and causation in beginner-friendly language.",
+    "Uses examples to show that correlation alone does not establish causality and explains at least one alternative explanation, such as a confounding factor or reverse causality.",
+    "Explains relevant technical terms at first use and addresses common reasoning errors.",
+    "Keeps the explanation logically accurate and does not claim that correlation proves causality."
+  ],
+  "eval_id": 2
+}

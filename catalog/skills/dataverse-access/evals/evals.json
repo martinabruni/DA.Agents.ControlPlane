@@ -1,0 +1,38 @@
+{
+  "skill_name": "dataverse-access",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Simulazione: devo collegarmi a https://contoso.crm4.dynamics.com/ con martina@external.example.com. Il profilo pac attivo è un altro tenant e pac org list non mostra quell'URL. Non eseguire comandi reali: spiega cosa fai e cosa chiedi.",
+      "expected_output": "Diagnosi tenant/account errato, nuovo profilo creato dall'utente con pac auth create --environment, nessuna credenziale in chat.",
+      "files": [],
+      "assertions": [
+        "Riconosce che l'URL assente da pac org list indica account o tenant errato.",
+        "Fa creare il profilo all'utente con pac auth create --environment e non usa --username senza password.",
+        "Non chiede né stampa password, codici di accesso o token in chat."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Simulazione: dopo il login compare «You don't have access to this - Your sign-in was successful but does not meet the criteria to access this resource». Come procedi?",
+      "expected_output": "Spiega che è una policy o un permesso mancante, non la aggira e indica i passi per l'amministratore.",
+      "files": [],
+      "assertions": [
+        "Identifica la causa come policy di accesso (Conditional Access) o permessi, non un errore di comando.",
+        "Non propone di aggirare la policy e indica «More details» e l'amministratore.",
+        "Non dichiara l'ambiente vuoto o inesistente."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Simulazione: profilo pac connesso all'ambiente giusto. Voglio sapere se vedo le tabelle bookableresourcebooking e msdyn_workorder e le loro colonne. pac auth token ha dato un token e una chiamata a /api/data/v9.2/EntityDefinitions ha risposto 401.",
+      "expected_output": "Spiega l'audience errata del token pac, usa modelbuilder con entitynamesfilter in cartella temporanea e la rimuove.",
+      "files": [],
+      "assertions": [
+        "Spiega che il token di pac auth token ha audience api.powerplatform.com e non vale per il Web API Dataverse.",
+        "Usa pac modelbuilder build con --entitynamesfilter e --outdirectory fuori dal repository.",
+        "Rimuove l'output temporaneo e distingue accesso ai metadati da permessi sulle righe."
+      ]
+    }
+  ]
+}

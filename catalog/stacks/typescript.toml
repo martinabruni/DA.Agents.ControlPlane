@@ -1,7 +1,0 @@
-id = "typescript"
-kind = "stack"
-name = "TypeScript"
-description = "TypeScript implementation guidance."
-content = """
-Preserve strict types at API boundaries, follow established component and state-management patterns, and validate user-controlled values before side effects.
-"""

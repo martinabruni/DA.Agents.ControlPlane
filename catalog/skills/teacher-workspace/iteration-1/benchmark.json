@@ -1,0 +1,309 @@
+{
+  "metadata": {
+    "skill_name": "teacher",
+    "skill_path": "C:\\Users\\MartinaBruni\\.agents\\skills\\teacher",
+    "executor_model": "<model-name>",
+    "analyzer_model": "<model-name>",
+    "timestamp": "2026-12-03T09:52:32Z",
+    "evals_run": [
+      0,
+      1,
+      2
+    ],
+    "runs_per_configuration": 3
+  },
+  "runs": [
+    {
+      "eval_id": 0,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 4,
+        "failed": 0,
+        "total": 4,
+        "time_seconds": 0.0,
+        "tokens": 8206,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "passed": true,
+          "evidence": "The output expands DNS as Domain Name System and explains that it maps a human-readable host such as www.example.com to IP addresses.",
+          "text": "Defines DNS (Domain Name System) in plain language and correctly relates domain names to IP addresses."
+        },
+        {
+          "passed": true,
+          "evidence": "The output walks through caches, recursive resolver, root/TLD/authoritative referrals, response caching, and the browser connection, defining terms such as TTL, TLS, and DNSSEC.",
+          "text": "Explains the main name-resolution flow in a logically correct sequence, defining relevant technical terms and acronyms when first used."
+        },
+        {
+          "passed": true,
+          "evidence": "It explicitly distinguishes DNS lookup from downloading the page and from HTTPS/TLS connection security.",
+          "text": "Uses accessible language and concrete examples without implying DNS itself retrieves or secures the web page."
+        },
+        {
+          "passed": true,
+          "evidence": "The explanation starts from entering a URL and ends with the browser receiving the page, with numbered steps and a summary.",
+          "text": "Provides enough context for a beginner to understand the process rather than only listing components."
+        }
+      ],
+      "notes": [
+        "Subagent token and exact duration telemetry were not included in the available task results."
+      ]
+    },
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 4,
+        "failed": 0,
+        "total": 4,
+        "time_seconds": 0.0,
+        "tokens": 10542,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "passed": true,
+          "evidence": "The output explains light energy, water and CO2 as inputs, sugars and oxygen as outputs, and gives a simplified equation.",
+          "text": "Explains what photosynthesis accomplishes in simple terms and establishes its basic inputs and outputs."
+        },
+        {
+          "passed": true,
+          "evidence": "It defines terms such as chloroplast, thylakoid, stoma, chlorophyll, ATP, NADPH, RuBisCO and G3P when introducing them.",
+          "text": "Clarifies key biological terms at first use while retaining standard technical vocabulary."
+        },
+        {
+          "passed": true,
+          "evidence": "It distinguishes light-dependent reactions in thylakoid membranes from the Calvin cycle in the stroma, explaining how ATP and NADPH connect them.",
+          "text": "Describes the main stages or roles accurately and connects them into a coherent explanation."
+        },
+        {
+          "passed": true,
+          "evidence": "The output uses a factory/turbine-style analogy alongside precise caveats, and corrects misconceptions about soil mass, oxygen origin, dark reactions and plant respiration.",
+          "text": "Uses concrete examples or analogies without relying on misleading simplifications."
+        }
+      ],
+      "notes": [
+        "Subagent token and exact duration telemetry were not included in the available task results."
+      ]
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 4,
+        "failed": 0,
+        "total": 4,
+        "time_seconds": 0.0,
+        "tokens": 7304,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "passed": true,
+          "evidence": "The output opens by contrasting variables moving together with one change producing another.",
+          "text": "Defines and contrasts correlation and causation in beginner-friendly language."
+        },
+        {
+          "passed": true,
+          "evidence": "It uses the ice-cream/drowning example and explains heat/season as a common cause; it also discusses reverse causality.",
+          "text": "Uses examples to show that correlation alone does not establish causality and explains at least one alternative explanation, such as a confounding factor or reverse causality."
+        },
+        {
+          "passed": true,
+          "evidence": "It defines confounders and Pearson correlation, explains study design and lists errors including causal inference from association, reverse causality and ecological fallacy.",
+          "text": "Explains relevant technical terms at first use and addresses common reasoning errors."
+        },
+        {
+          "passed": true,
+          "evidence": "It repeatedly states that association alone is not causal proof and qualifies causal claims by study design and assumptions.",
+          "text": "Keeps the explanation logically accurate and does not claim that correlation proves causality."
+        }
+      ],
+      "notes": [
+        "Subagent token and exact duration telemetry were not included in the available task results."
+      ]
+    },
+    {
+      "eval_id": 0,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 4,
+        "failed": 0,
+        "total": 4,
+        "time_seconds": 0.0,
+        "tokens": 4965,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "passed": true,
+          "evidence": "The output expands DNS as Domain Name System and explains that it maps a human-readable host such as www.example.com to IP addresses.",
+          "text": "Defines DNS (Domain Name System) in plain language and correctly relates domain names to IP addresses."
+        },
+        {
+          "passed": true,
+          "evidence": "The output walks through caches, recursive resolver, root/TLD/authoritative referrals, response caching, and the browser connection, defining terms such as TTL, TLS, and DNSSEC.",
+          "text": "Explains the main name-resolution flow in a logically correct sequence, defining relevant technical terms and acronyms when first used."
+        },
+        {
+          "passed": true,
+          "evidence": "It explicitly distinguishes DNS lookup from downloading the page and from HTTPS/TLS connection security.",
+          "text": "Uses accessible language and concrete examples without implying DNS itself retrieves or secures the web page."
+        },
+        {
+          "passed": true,
+          "evidence": "The explanation starts from entering a URL and ends with the browser receiving the page, with numbered steps and a summary.",
+          "text": "Provides enough context for a beginner to understand the process rather than only listing components."
+        }
+      ],
+      "notes": [
+        "Subagent token and exact duration telemetry were not included in the available task results."
+      ]
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 4,
+        "failed": 0,
+        "total": 4,
+        "time_seconds": 0.0,
+        "tokens": 11561,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "passed": true,
+          "evidence": "The output explains light energy, water and CO2 as inputs, sugars and oxygen as outputs, and gives a simplified equation.",
+          "text": "Explains what photosynthesis accomplishes in simple terms and establishes its basic inputs and outputs."
+        },
+        {
+          "passed": true,
+          "evidence": "It defines terms such as chloroplast, thylakoid, stoma, chlorophyll, ATP, NADPH, RuBisCO and G3P when introducing them.",
+          "text": "Clarifies key biological terms at first use while retaining standard technical vocabulary."
+        },
+        {
+          "passed": true,
+          "evidence": "It distinguishes light-dependent reactions in thylakoid membranes from the Calvin cycle in the stroma, explaining how ATP and NADPH connect them.",
+          "text": "Describes the main stages or roles accurately and connects them into a coherent explanation."
+        },
+        {
+          "passed": true,
+          "evidence": "The output uses a factory/turbine-style analogy alongside precise caveats, and corrects misconceptions about soil mass, oxygen origin, dark reactions and plant respiration.",
+          "text": "Uses concrete examples or analogies without relying on misleading simplifications."
+        }
+      ],
+      "notes": [
+        "Subagent token and exact duration telemetry were not included in the available task results."
+      ]
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 4,
+        "failed": 0,
+        "total": 4,
+        "time_seconds": 0.0,
+        "tokens": 2674,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "passed": true,
+          "evidence": "The output opens by contrasting variables moving together with one change producing another.",
+          "text": "Defines and contrasts correlation and causation in beginner-friendly language."
+        },
+        {
+          "passed": true,
+          "evidence": "It uses the ice-cream/drowning example and explains heat/season as a common cause; it also discusses reverse causality.",
+          "text": "Uses examples to show that correlation alone does not establish causality and explains at least one alternative explanation, such as a confounding factor or reverse causality."
+        },
+        {
+          "passed": true,
+          "evidence": "It defines confounders and Pearson correlation, explains study design and lists errors including causal inference from association, reverse causality and ecological fallacy.",
+          "text": "Explains relevant technical terms at first use and addresses common reasoning errors."
+        },
+        {
+          "passed": true,
+          "evidence": "It repeatedly states that association alone is not causal proof and qualifies causal claims by study design and assumptions.",
+          "text": "Keeps the explanation logically accurate and does not claim that correlation proves causality."
+        }
+      ],
+      "notes": [
+        "Subagent token and exact duration telemetry were not included in the available task results."
+      ]
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "tokens": {
+        "mean": 8684.0,
+        "stddev": 1671.0847,
+        "min": 7304,
+        "max": 10542
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "tokens": {
+        "mean": 6400.0,
+        "stddev": 4614.0125,
+        "min": 2674,
+        "max": 11561
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.00",
+      "time_seconds": "+0.0",
+      "tokens": "+2284"
+    }
+  },
+  "notes": [
+    "One run per evaluation per configuration; each case uses the same prompt with and without the skill.",
+    "Direct model-token and execution-duration telemetry was not supplied. The displayed token metric is an output-character-count proxy, and the 0.0s timing values are unavailable data, not measured durations.",
+    "All 12 rubric expectations pass in both configurations. The DNS and correlation-with-causality answers are longer with the skill, while the baseline photosynthesis answer is longer; both conditions produce detailed answers because the prompts already request depth."
+  ]
+}

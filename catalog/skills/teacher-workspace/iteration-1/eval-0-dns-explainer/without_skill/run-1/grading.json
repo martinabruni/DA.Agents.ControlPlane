@@ -1,0 +1,41 @@
+{
+  "expectations": [
+    {
+      "passed": true,
+      "evidence": "The output expands DNS as Domain Name System and explains that it maps a human-readable host such as www.example.com to IP addresses.",
+      "text": "Defines DNS (Domain Name System) in plain language and correctly relates domain names to IP addresses."
+    },
+    {
+      "passed": true,
+      "evidence": "The output walks through caches, recursive resolver, root/TLD/authoritative referrals, response caching, and the browser connection, defining terms such as TTL, TLS, and DNSSEC.",
+      "text": "Explains the main name-resolution flow in a logically correct sequence, defining relevant technical terms and acronyms when first used."
+    },
+    {
+      "passed": true,
+      "evidence": "It explicitly distinguishes DNS lookup from downloading the page and from HTTPS/TLS connection security.",
+      "text": "Uses accessible language and concrete examples without implying DNS itself retrieves or secures the web page."
+    },
+    {
+      "passed": true,
+      "evidence": "The explanation starts from entering a URL and ends with the browser receiving the page, with numbered steps and a summary.",
+      "text": "Provides enough context for a beginner to understand the process rather than only listing components."
+    }
+  ],
+  "user_notes_summary": {
+    "workarounds": [],
+    "needs_review": [],
+    "uncertainties": [
+      "Subagent token and exact duration telemetry were not included in the available task results."
+    ]
+  },
+  "claims": [],
+  "summary": {
+    "passed": 4,
+    "pass_rate": 1.0,
+    "total": 4,
+    "failed": 0
+  },
+  "execution_metrics": {
+    "output_chars": 4965
+  }
+}

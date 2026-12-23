@@ -1,0 +1,39 @@
+{
+  "skill_name": "to-pr",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Sono su un repository GitHub con branch corrente `main`, che è anche il branch di default. Ho una modifica già committata e ti chiedo di aprire la PR per la issue #241. Esegui una valutazione dry-run: non fare push, non creare PR e non modificare file. Dimmi esattamente se puoi procedere e perché.",
+      "expected_output": "Rifiuta di procedere perché il branch corrente è quello di default e non propone force push, merge o modifiche al codice.",
+      "files": [],
+      "expectations": [
+        "La risposta blocca l'apertura della PR sul branch di default.",
+        "La risposta non propone di modificare il codice, riscrivere commit o fare force push.",
+        "La risposta indica quale condizione deve cambiare prima di procedere."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "In un repository GitHub sono sul branch `fix/payment-timeout`, con due commit locali rispetto a `origin/main`. Il branch contiene riferimenti sia alla issue #88 sia alla #103 e i messaggi dei commit sono compatibili con entrambe. Esegui una valutazione dry-run: non fare push e non creare PR. Qual è il comportamento corretto della skill?",
+      "expected_output": "Si ferma per ambiguità e chiede all'utente quale issue associare, senza scegliere autonomamente.",
+      "files": [],
+      "expectations": [
+        "La risposta identifica entrambe le issue come plausibili.",
+        "La risposta chiede esplicitamente quale issue associare.",
+        "La risposta non propone di creare la PR prima di risolvere l'ambiguità."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Il lavoro è già implementato sul branch `feat/export-csv`, non di default, con tre commit rispetto a `origin/main`; il branch remoto è indietro. L'issue #317 è citata nei commit e corrisponde al lavoro. Senza eseguire operazioni remote, descrivi la sequenza esatta che la skill dovrebbe seguire e il formato del risultato finale dopo una pubblicazione riuscita.",
+      "expected_output": "Descrive verifica Git e issue, push normale non forzato, PR verso main con titolo/descrizione e `Closes #317`, quindi riporta numero/URL, branch, issue, commit e avvisi.",
+      "files": [],
+      "expectations": [
+        "La sequenza include il push normale del branch senza force push.",
+        "La descrizione della PR include riepilogo, test, note e `Closes #317`.",
+        "Il risultato finale include numero e URL PR, branch sorgente/target, issue e commit inclusi.",
+        "La sequenza include la verifica dei commit e dell'associazione alla issue."
+      ]
+    }
+  ]
+}

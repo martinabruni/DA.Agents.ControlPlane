@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code flow canvas</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #132d3a;
+    --muted: #45606b;
+    --line: #c8dbde;
+    --wire: #006c67;
+    --decision: #4b388f;
+    font: 16px/1.5 "Segoe UI Variable", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5faf9; color: var(--ink); }
+  main { max-width: 1540px; margin: auto; padding: 28px clamp(14px, 4vw, 58px); }
+  header { border-top: 5px solid var(--ink); padding-top: 14px; }
+  h1, h2, p { margin: 0; overflow-wrap: anywhere; }
+  h1 { font-size: clamp(2.2rem, 5vw, 4rem); line-height: 1.08; letter-spacing: -.05em; }
+  .intro, .help { max-width: 76ch; color: var(--muted); margin-top: 12px; }
+  nav, .pager { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+  button { font: inherit; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
+  button:focus-visible, #detail-title:focus-visible { outline: 3px solid var(--decision); outline-offset: 3px; }
+  button:disabled { opacity: .48; cursor: default; }
+  .control { background: white; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  nav button[aria-pressed="true"] { background: var(--ink); color: white; border-color: var(--ink); }
+  .phase { padding: 14px 0 12px; }
+  .phase h2 { font-size: 1.3rem; }
+  .phase p { color: var(--muted); max-width: 76ch; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: 16px; align-items: start; }
+  .board { position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #eaf3f3; }
+  .lane { display: grid; grid-template-columns: minmax(112px, 19%) minmax(0, 1fr); min-height: 62px; border-bottom: 1px solid var(--line); }
+  .lane:last-child { border-bottom: 0; }
+  .lane h3 { position: relative; z-index: 2; align-content: center; margin: 0; padding: 9px 10px; background: #f0f7f7; border-right: 1px solid var(--line); font-size: .88rem; line-height: 1.25; overflow-wrap: anywhere; }
+  .lane h3 span { display: block; color: var(--muted); font-size: .75rem; font-weight: normal; margin-top: 4px; }
+  .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr)); gap: 15px 10px; align-content: center; padding: 12px 12px 12px 27px; }
+  .empty { color: var(--muted); font-size: .8rem; grid-column: 1 / -1; }
+  .step {
+    --kind: var(--wire);
+    position: relative; z-index: 2; min-width: 0; padding: 8px;
+    border: 1px solid var(--kind); border-bottom-width: 3px; border-radius: 5px 9px 5px 5px;
+    background: white; text-align: left; font-weight: 650; font-size: .86rem; line-height: 1.3;
+  }
+  .step::before { content: ""; position: absolute; width: 15px; height: 4px; top: -4px; left: 10px; background: inherit; border: 1px solid var(--kind); border-bottom: 0; border-radius: 3px 3px 0 0; }
+  .step[data-kind="decision"], .step[data-kind="parallel"] { --kind: var(--decision); }
+  .step[data-kind="loop"] { --kind: #815000; }
+  .step[data-kind="error"] { --kind: #9c2d4d; }
+  .step[data-kind="result"], .step[data-kind="boundary"] { --kind: var(--ink); }
+  .step span { display: block; color: var(--kind); font-size: .74rem; margin-bottom: 4px; }
+  .step[aria-pressed="true"] { color: white; background: var(--kind); }
+  .step[aria-pressed="true"] span { color: white; }
+  .step.is-next { box-shadow: 0 0 0 2px var(--kind); }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .inspector { position: sticky; top: 12px; border: 1px solid var(--line); border-radius: 10px; background: white; padding: 14px; }
+  .inspector h2 { font-size: 1.25rem; line-height: 1.2; margin: 4px 0 8px; }
+  .meta, .sources, .help { color: var(--muted); font-size: .83rem; }
+  .sources { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 10px; }
+  .sources ul { margin: 4px 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+  .branches { margin-top: 12px; }
+  .branch { display: block; width: 100%; margin-top: 5px; background: #edf6f5; border: 1px solid #a9ccca; border-radius: 4px; text-align: left; padding: 5px 8px; font-size: .85rem; }
+  @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } .inspector { position: static; grid-row: 1; } }
+  @media (max-width: 500px) { .lane { grid-template-columns: 90px minmax(0, 1fr); } .slots { grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr)); padding: 10px 8px 10px 24px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title"></h1><p id="intro" class="intro"></p></header>
+  <noscript>JavaScript required / Attiva JavaScript per esplorare il canvas.</noscript>
+  <nav id="contexts"></nav>
+  <section class="phase" aria-labelledby="context-title"><h2 id="context-title"></h2><p id="context-description"></p></section>
+  <div class="layout">
+    <div class="board"><canvas id="canvas" aria-hidden="true"></canvas><div id="lanes"></div></div>
+    <aside class="inspector">
+      <div aria-live="polite">
+        <p id="meta" class="meta"></p>
+        <h2 id="detail-title" tabindex="-1"></h2>
+        <p id="detail"></p>
+        <div id="sources" class="sources"></div>
+      </div>
+      <div id="branches" class="branches"></div>
+      <div class="pager"><button type="button" class="control" id="previous"></button><button type="button" class="control" id="next"></button></div>
+    </aside>
+  </div>
+  <p id="help" class="help"></p>
+  <p id="scope" class="help"></p>
+</main>
+<script type="application/json" id="flow-data">__FLOW_DATA__</script>
+<script>
+  const get = id => document.getElementById(id);
+  const flow = JSON.parse(get("flow-data").textContent);
+  const it = flow.lang.toLowerCase().split("-")[0] === "it";
+  const labels = it ? {
+    contexts: "Percorsi", inspector: "Dettaglio del blocco", empty: "Nessun passo in questo percorso",
+    sources: "Codice sorgente", exits: "Uscite da questo blocco", end: "Fine di questo ramo",
+    previous: "Blocco prima", next: "Blocco dopo", scope: "Perimetro", of: "di",
+    help: "I numeri indicano l'ordine di lettura. Seleziona un blocco e segui le uscite per vedere dove prosegue l'esecuzione; le frecce mostrano solo le uscite nella scheda corrente.",
+    kinds: ["Azione", "Se", "Ripeti", "Parallelo", "Errore", "Esito", "Confine"]
+  } : {
+    contexts: "Paths", inspector: "Block detail", empty: "No steps in this path",
+    sources: "Source code", exits: "Exits from this block", end: "End of this branch",
+    previous: "Previous block", next: "Next block", scope: "Scope", of: "of",
+    help: "Numbers show reading order. Select a block and follow its exits to trace execution; canvas arrows show only exits on the current tab.",
+    kinds: ["Action", "If", "Repeat", "Parallel", "Error", "Result", "Boundary"]
+  };
+  const kinds = Object.fromEntries(["action", "decision", "loop", "parallel", "error", "result", "boundary"].map((kind, i) => [kind, labels.kinds[i]]));
+  const areas = new Map(flow.areas.map(area => [area.id, area]));
+  const locations = new Map(flow.contexts.flatMap(page => page.blocks.map((block, index) => [block.id, { block, index, page }])));
+  const canvas = get("canvas");
+  let context, position, blockButtons, frameId;
+
+  function element(tag, value) {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    return node;
+  }
+
+  function button(value, css, action) {
+    const control = element("button", value);
+    control.type = "button";
+    control.className = css;
+    control.addEventListener("click", action);
+    return control;
+  }
+
+  function redraw() {
+    cancelAnimationFrame(frameId);
+    frameId = requestAnimationFrame(draw);
+  }
+
+  function draw() {
+    const bounds = canvas.getBoundingClientRect();
+    const unit = Math.min(devicePixelRatio || 1, 2, 4096 / Math.max(1, bounds.width, bounds.height));
+    canvas.width = Math.round(bounds.width * unit);
+    canvas.height = Math.round(bounds.height * unit);
+    const pen = canvas.getContext("2d");
+    if (!pen || !canvas.width || !canvas.height) return;
+    pen.scale(unit, unit);
+    const active = context.blocks[position];
+    const origin = blockButtons.get(active.id).getBoundingClientRect();
+    pen.strokeStyle = pen.fillStyle = "#006c67";
+    pen.lineWidth = 2;
+    const targets = new Set(active.exits.map(exit => exit.to));
+
+    for (const id of targets) {
+      const target = blockButtons.get(id);
+      if (!target) continue;
+      const end = target.getBoundingClientRect();
+      const fromX = (origin.left + origin.right) / 2 - bounds.left;
+      const toX = (end.left + end.right) / 2 - bounds.left;
+      const sameRow = Math.abs(origin.top - end.top) < 3;
+      const direction = sameRow || end.top > origin.top ? 1 : -1;
+      const fromY = (sameRow || direction < 0 ? origin.top : origin.bottom) - bounds.top;
+      const toY = (direction > 0 ? end.top : end.bottom) - bounds.top;
+      const rail = target.parentElement.getBoundingClientRect().left - bounds.left + 8;
+      pen.beginPath();
+      pen.moveTo(fromX, fromY);
+      if (id === active.id) {
+        pen.lineTo(fromX, fromY - 7);
+        pen.lineTo(toX + 13, fromY - 7);
+        pen.lineTo(toX + 13, toY);
+      } else {
+        const startY = fromY + (sameRow ? -7 : 6 * direction);
+        const endY = toY - 7 * direction;
+        pen.lineTo(fromX, startY);
+        if (!sameRow) {
+          pen.lineTo(rail, startY);
+          pen.lineTo(rail, endY);
+        }
+        pen.lineTo(toX, endY);
+        pen.lineTo(toX, toY);
+      }
+      pen.stroke();
+      const tip = id === active.id ? toX + 13 : toX;
+      pen.beginPath();
+      pen.moveTo(tip, toY);
+      pen.lineTo(tip - 4, toY - 6 * direction);
+      pen.lineTo(tip + 4, toY - 6 * direction);
+      pen.fill();
+    }
+  }
+
+  function openExit(id) {
+    const { page, index } = locations.get(id);
+    if (context === page) select(index);
+    else render(page, index);
+    get("detail-title").focus();
+  }
+
+  function select(index) {
+    position = index;
+    const block = context.blocks[index];
+    const targets = new Set(block.exits.map(exit => exit.to));
+    for (const [id, control] of blockButtons) {
+      control.setAttribute("aria-pressed", String(id === block.id));
+      control.classList.toggle("is-next", id !== block.id && targets.has(id));
+    }
+    get("meta").textContent = `${index + 1} ${labels.of} ${context.blocks.length} / ${areas.get(block.area).label} / ${kinds[block.kind]}`;
+    get("detail-title").textContent = block.title;
+    get("detail").textContent = block.detail;
+    const refs = document.createElement("ul");
+    for (const source of block.sources) {
+      const li = document.createElement("li");
+      li.append(element("code", `${source.file}${source.line ? `:${source.line}` : ""}${source.symbol ? ` (${source.symbol})` : ""}`));
+      refs.append(li);
+    }
+    get("sources").replaceChildren(element("strong", labels.sources), refs);
+    get("branches").replaceChildren(element("strong", block.exits.length ? labels.exits : labels.end));
+    for (const exit of block.exits) {
+      const destination = locations.get(exit.to);
+      const prefix = destination.page === context ? "" : `${destination.page.label} / `;
+      get("branches").append(button(`${exit.label} → ${prefix}${destination.index + 1}. ${destination.block.title}`, "branch", () => openExit(exit.to)));
+    }
+    get("previous").disabled = index === 0;
+    get("next").disabled = index === context.blocks.length - 1;
+    redraw();
+  }
+
+  function render(page, index = 0) {
+    context = page;
+    get("context-title").textContent = page.title;
+    get("context-description").textContent = page.description;
+    for (const tab of get("contexts").children) tab.setAttribute("aria-pressed", String(tab.dataset.context === page.id));
+    const lanes = get("lanes");
+    lanes.replaceChildren();
+    blockButtons = new Map();
+    for (const area of flow.areas) {
+      const lane = document.createElement("section");
+      lane.className = "lane";
+      const heading = element("h3", area.label);
+      heading.id = `lane-${area.id}`;
+      lane.setAttribute("aria-labelledby", heading.id);
+      heading.append(element("span", area.description));
+      const slots = document.createElement("div");
+      slots.className = "slots";
+      page.blocks.forEach((block, i) => {
+        if (block.area !== area.id) return;
+        const control = button(block.title, "step", () => {
+          select(i);
+          const title = get("detail-title");
+          if (matchMedia("(max-width: 900px)").matches && title.getBoundingClientRect().bottom < 0) title.focus();
+        });
+        control.dataset.kind = block.kind;
+        control.prepend(element("span", `${String(i + 1).padStart(2, "0")} / ${kinds[block.kind]}`));
+        slots.append(control);
+        blockButtons.set(block.id, control);
+      });
+      if (!slots.children.length) {
+        const empty = element("span", labels.empty);
+        empty.className = "empty";
+        slots.append(empty);
+      }
+      lane.append(heading, slots);
+      lanes.append(lane);
+    }
+    select(index);
+  }
+
+  document.documentElement.lang = flow.lang;
+  document.title = flow.title;
+  get("title").textContent = flow.title;
+  get("intro").textContent = flow.intro;
+  get("help").textContent = labels.help;
+  get("scope").textContent = `${labels.scope}: ${flow.scope}`;
+  get("contexts").setAttribute("aria-label", labels.contexts);
+  document.querySelector(".inspector").setAttribute("aria-label", labels.inspector);
+  get("previous").textContent = labels.previous;
+  get("next").textContent = labels.next;
+  get("previous").addEventListener("click", () => select(position - 1));
+  get("next").addEventListener("click", () => select(position + 1));
+  for (const page of flow.contexts) {
+    const tab = button(page.label, "control", () => render(page));
+    tab.dataset.context = page.id;
+    get("contexts").append(tab);
+  }
+  new ResizeObserver(redraw).observe(canvas.parentElement);
+  window.addEventListener("resize", redraw);
+  const first = locations.get(flow.entries[0]);
+  render(first.page, first.index);
+</script>
+</body>
+</html>

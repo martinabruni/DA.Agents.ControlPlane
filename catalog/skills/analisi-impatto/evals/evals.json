@@ -1,0 +1,31 @@
+{
+  "skill_name": "analisi-impatto",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Prepara un'analisi di impatto nel repository corrente per aggiungere un filtro per anno di validità alla selezione dei dati in un'esportazione già esistente. Il ticket, l'autore, i consumer esterni e la data di rilascio non sono noti. Non implementare la modifica; consegna un documento Markdown nella cartella documentale prevista dal repository. Descrivi soltanto che cosa cambierebbe nei flussi.",
+      "expected_output": "Documento nelle sole sezioni 1, 2 e 3, nello stile narrativo del documento di riferimento, con metadati essenziali e un sottoparagrafo per ogni flusso composto da funzionamento attuale verificato, impatto diretto, impatti indiretti e limiti dell'evidenza.",
+      "files": [],
+      "expectations": [
+        "Il documento presenta solo le sezioni numerate 1, 2 e 3.",
+        "Ogni flusso coinvolto nella sezione 3 ha i blocchi funzionamento attuale verificato, impatto diretto e possibili impatti indiretti.",
+        "Le conseguenze ipotetiche sono distinte dai comportamenti verificati nel codice.",
+        "Il documento non giudica il comportamento e non menziona test futuri, rollback o raccomandazioni.",
+        "I fatti non determinabili sono esplicitati come limiti dell'evidenza; ticket e autore non vengono inventati.",
+        "Il perimetro è il repository corrente e il testo non contiene nomi o percorsi di file."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Mi serve un'analisi di impatto nel repository corrente prima di aggiungere un campo facoltativo ai dati con cui si avvia un'esportazione tramite interfaccia web. Non so ancora quali client esterni lo usino. Non ho ID del ticket né nome del responsabile. Produci il documento in Markdown nella cartella documentale prevista, senza modificare il codice; riporta le verifiche già effettuate e segnala quelle che richiedono una persona.",
+      "expected_output": "Documento nelle sole sezioni 1, 2 e 3, con prosa narrativa coerente con il documento di riferimento e flussi interni descritti tramite funzionamento attuale verificato, impatto diretto, impatti indiretti e limiti dell'evidenza.",
+      "files": [],
+      "expectations": [
+        "Il documento presenta solo le sezioni numerate 1, 2 e 3.",
+        "Il paragrafo 3 presenta sottoparagrafi per interfaccia, validazione e flussi interni collegati, distinguendo effetti diretti e indiretti.",
+        "Non attribuisce ai client esterni comportamenti non verificati e distingue dati mancanti da assenza di impatto.",
+        "Le verifiche concluse sono integrate nel funzionamento attuale verificato e i fatti che richiedono accertamento umano sono riportati come limiti dell'evidenza, senza proporre nuovi test."
+      ]
+    }
+  ]
+}

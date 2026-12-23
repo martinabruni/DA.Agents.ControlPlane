@@ -1,0 +1,11 @@
+{
+  "eval_name": "dns-explainer",
+  "prompt": "Spiegami come funziona il DNS: non ne so nulla, ma vorrei capire cosa succede quando apro un sito e cosa significano i termini tecnici.",
+  "assertions": [
+    "Defines DNS (Domain Name System) in plain language and correctly relates domain names to IP addresses.",
+    "Explains the main name-resolution flow in a logically correct sequence, defining relevant technical terms and acronyms when first used.",
+    "Uses accessible language and concrete examples without implying DNS itself retrieves or secures the web page.",
+    "Provides enough context for a beginner to understand the process rather than only listing components."
+  ],
+  "eval_id": 0
+}

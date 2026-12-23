@@ -1,0 +1,6 @@
+[
+  "All 12 rubric checks passed in both configurations. The rubric is not discriminating on these prompts because the prompts themselves explicitly ask for beginner-friendly, detailed explanations.",
+  "The teacher-enabled DNS and correlation/causality answers include more background, caveats, terminology and misconceptions; the baseline photosynthesis answer is somewhat longer than its skill-enabled counterpart.",
+  "The skill increases average output length (character proxy 8,684 vs 6,400, delta +2,284), but this is not direct token telemetry and should be interpreted as a depth/verbosity trade-off, not a quality win by itself.",
+  "Exact model-token and execution-duration telemetry was unavailable; reported time is 0.0s and should not be read as measured runtime."
+]

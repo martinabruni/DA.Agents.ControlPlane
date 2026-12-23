@@ -1,0 +1,11 @@
+{
+  "eval_name": "photosynthesis-explainer",
+  "prompt": "Puoi spiegarmi la fotosintesi in modo molto dettagliato ma semplice, partendo dalle basi e chiarendo i termini biologici?",
+  "assertions": [
+    "Explains what photosynthesis accomplishes in simple terms and establishes its basic inputs and outputs.",
+    "Clarifies key biological terms at first use while retaining standard technical vocabulary.",
+    "Describes the main stages or roles accurately and connects them into a coherent explanation.",
+    "Uses concrete examples or analogies without relying on misleading simplifications."
+  ],
+  "eval_id": 1
+}

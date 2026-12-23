@@ -1,7 +1,0 @@
-id = "python"
-kind = "stack"
-name = "Python"
-description = "Python implementation guidance."
-content = """
-Use the standard library unless a dependency is necessary and verified. Keep type annotations useful, validate external input, and add focused tests for behavior changes.
-"""

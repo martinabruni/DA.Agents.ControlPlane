@@ -1,9 +1,10 @@
-id = "mvp"
-kind = "mode"
-name = "MVP"
+name = "mvp"
 description = "Keep work focused, reviewable, and local."
-content = """
+guidance = """
 Make the smallest complete change for the requested outcome. Preserve existing behavior outside the requested scope.
 Inspect the repository before editing. Explain assumptions and surface blockers instead of guessing at destructive behavior.
 Run focused checks for the changed behavior and report what was not verified.
 """
+instructions = ["behaviour.instructions"]
+targets = ["agents"]
+skills = ["diagnosing-bugs", "code-review", "grill-me", "grill-with-docs", "grilling", "handoff", "implement", "prototype", "tdd", "to-pr", "to-tickets","setup-matt-pocock-skills", "setup-orchestration"]

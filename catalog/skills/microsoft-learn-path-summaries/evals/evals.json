@@ -1,0 +1,27 @@
+{
+  "skill_name": "microsoft-learn-path-summaries",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Crea gli appunti in italiano per questo learning path Microsoft Learn: https://learn.microsoft.com/en-us/training/paths/get-started-with-artificial-intelligence-on-azure/. Mantieni l'ordine dei moduli e usa il formato lp-N.",
+      "expected_output": "Una directory lp-N con un file Markdown per modulo, frontmatter completo e sintesi organizzate in sezioni tematiche.",
+      "files": [],
+      "expectations": [
+        "Ogni sezione del corpo usa un'intestazione di livello 2 nel formato ## **Titolo breve.**, con il punto dentro il grassetto.",
+        "Le liste puntate che completano una frase introduttiva iniziano normalmente con la minuscola, separano gli elementi con il punto e virgola e chiudono l'ultimo elemento con il punto.",
+        "Le frasi informative e gli elementi autonomi hanno una punteggiatura finale coerente."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Riassumi in italiano il learning path Microsoft Learn https://learn.microsoft.com/en-us/training/paths/develop-ai-solutions-with-azure-openai-service/. Gli appunti devono essere studiabili, fedeli alle unità e coerenti con la punteggiatura di lp-1/module-1.md.",
+      "expected_output": "File module-N.md con contenuto fedele alle fonti, sezioni Markdown coerenti e punteggiatura uniforme nello stile del modulo di riferimento.",
+      "files": [],
+      "expectations": [
+        "Il testo non usa etichette in grassetto dentro i paragrafi per simulare intestazioni.",
+        "Le intestazioni non sono di livello 1 e terminano con un punto incluso nel testo in grassetto.",
+        "Il frontmatter mantiene title, units, ms_learn_url e reliability_percent."
+      ]
+    }
+  ]
+}

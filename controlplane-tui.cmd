@@ -5,8 +5,8 @@ set "PY=C:\Users\MartinaBruni\AppData\Local\DA.Agents.ControlPlane\venv\Scripts\
 cd /d "%REPO%"
 set "WT=%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe"
 if exist "%WT%" (
-  start "" "%WT%" -w new --title "DA Control Plane" "%PY%" -m controlplane tui
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\controlplane-tui.ps1" -Repo "%REPO%" -Python "%PY%" -WindowsTerminal "%WT%"
 ) else (
-  start "DA Control Plane" "%PY%" -m controlplane tui
+  start /MAX "DA Control Plane" "%PY%" -m controlplane tui
 )
 endlocal

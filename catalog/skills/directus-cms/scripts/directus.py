@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import uuid
@@ -14,7 +15,6 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 CONFIG_NAME = "directus.environments.local.json"
-ROOT = Path(__file__).resolve().parents[4]
 NAME = re.compile(r"[a-z][a-z0-9-]{0,39}\Z")
 SECRET_KEYS = {"token", "access_token", "refresh_token", "password", "secret", "authorization"}
 
@@ -26,6 +26,24 @@ class DirectusError(Exception):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+def project_root(root=None):
+    if root is not None:
+        return Path(root).expanduser().resolve()
+
+    cwd = Path.cwd()
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], cwd=cwd,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8",
+            check=False,
+        )
+    except OSError:
+        return cwd
+    if result.returncode == 0:
+        return Path(result.stdout.strip()).resolve()
+    return cwd
 
 
 def read_json(path):
@@ -122,8 +140,8 @@ def output_path(root, environment, relative):
 
 
 class Client:
-    def __init__(self, root=ROOT, environment=None):
-        entries = configuration(Path(root))
+    def __init__(self, root=None, environment=None):
+        entries = configuration(project_root(root))
         names = [name for name, entry in entries.items() if available(entry)]
         if environment is None:
             if len(names) != 1:
@@ -296,7 +314,7 @@ class Client:
 
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
-    result.add_argument("--root", type=Path, default=ROOT, help="Repository root (default: skill repository).")
+    result.add_argument("--root", type=Path, help="Target project root (default: active Git root, or current directory outside Git).")
     commands = result.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
     commands.add_parser("environments")
@@ -318,7 +336,7 @@ def parser():
 
 
 def run(args):
-    root = args.root.resolve()
+    root = project_root(args.root)
     if args.command == "init":
         example = Path(__file__).resolve().parents[1] / "assets" / "directus.environments.example.json"
         with (root / CONFIG_NAME).open("x", encoding="utf-8") as output:

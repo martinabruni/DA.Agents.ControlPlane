@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,46 @@ class HelperTests(unittest.TestCase):
 
     def test_single_environment_is_selected(self):
         self.assertEqual(cms.Client(self.root).environment, "dev")
+
+    def test_project_root_is_resolved_when_client_is_created(self):
+        with patch.object(cms.Path, "cwd", return_value=self.root):
+            self.assertEqual(cms.Client().environment, "dev")
+
+    def test_linked_skill_uses_the_active_git_project(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        nested = self.root / "src"
+        nested.mkdir()
+        skills = self.root / ".agents" / "skills"
+        skills.mkdir(parents=True)
+        link = skills / "directus-cms"
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(SCRIPT.parents[1]), str(link))
+            self.addCleanup(link.rmdir)
+        else:
+            link.symlink_to(SCRIPT.parents[1], target_is_directory=True)
+            self.addCleanup(link.unlink)
+
+        linked_script = link / "scripts" / "directus.py"
+        self.assertEqual(linked_script.resolve(), SCRIPT)
+
+        def cli(cwd, *arguments):
+            result = subprocess.run(
+                [sys.executable, "-B", str(linked_script), *arguments], cwd=cwd,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        expected = {"available": ["dev"], "incomplete": []}
+        self.assertEqual(cli(self.root, "environments"), expected)
+        self.assertEqual(cli(nested, "environments"), expected)
+        self.assertEqual(cli(SCRIPT.parent, "--root", str(self.root), "environments"), expected)
+
+        (self.root / cms.CONFIG_NAME).unlink()
+        self.assertEqual(cli(nested, "init")["created"], cms.CONFIG_NAME)
+        self.assertTrue((self.root / cms.CONFIG_NAME).is_file())
+        self.assertFalse((nested / cms.CONFIG_NAME).exists())
 
     def test_multiple_environments_require_selection(self):
         self.entries["prod"] = {"url": "https://prod.example.test", "token": "fixture-only-prod-token"}

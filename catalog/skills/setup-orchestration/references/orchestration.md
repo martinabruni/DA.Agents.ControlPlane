@@ -28,13 +28,13 @@ Before starting agents, present the breakdown, dependencies, and tasks that can 
 
 For each task, before creating its child session, use `ask_user` to ask for the model, reasoning effort, and context window, one question at a time. Propose these values as defaults to confirm, not as already authorized choices:
 
-| Setting          | Default    | Value for `create_session.kickoff` |
-| ---------------- | ---------- | --------------------------------- |
-| Model            | GPT-6 Luna | `model: "gpt-6-luna"`               |
-| Reasoning effort | High       | `reasoning_effort: "high"`         |
-| Context window   | Long       | `context_tier: "long_context"`     |
+| Setting          | Default               | Value for `create_session.kickoff`       |
+| ---------------- | --------------------- | --------------------------------------- |
+| Model            | Claude Haiku 5.5      | `model`: Claude Haiku 5.5 ID from host   |
+| Reasoning effort | High                  | `reasoning_effort: "high"`               |
+| Context window   | Long (1M tokens)      | `context_tier: "long_context"`           |
 
-Record the answers for each task. If the chosen combination is unavailable, report the limitation and ask for a supported combination rather than silently substituting values.
+Resolve the exact model ID from the session host's available models. Record the answers for each task. If the chosen combination is unavailable, report the limitation and ask for a supported combination rather than silently substituting values.
 
 ## 5. Starting and unblocking child sessions
 

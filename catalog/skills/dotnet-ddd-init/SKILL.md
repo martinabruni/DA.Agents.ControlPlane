@@ -5,7 +5,7 @@ description: Scaffold or update DDD-style .NET solution layouts with standardize
 
 # Project Initializer
 
-Use `skills/dotnet-ddd-init/ddd_initializer.py` to create or update the catalog's standard .NET solution layout.
+Use the bundled `ddd_initializer.py` to create or update the standard .NET solution layout. In the examples, replace `<skill-dir>` with the absolute directory containing this `SKILL.md` and `<project-root>` with the target repository or solution root. The skill may be installed through a junction, symlink, or global directory.
 
 ## Preconditions
 
@@ -52,23 +52,23 @@ root/
 ## Invocation Patterns
 
 ```powershell
-python skills/dotnet-ddd-init/ddd_initializer.py --client Contoso --project Sales --presentations Api --infrastructures SqlServer,OpenAi
+python "<skill-dir>/ddd_initializer.py" --root "<project-root>" --client Contoso --project Sales --presentations Api --infrastructures SqlServer,OpenAi
 ```
 
 ```powershell
-python skills/dotnet-ddd-init/ddd_initializer.py --client Contoso --project Sales --domain Orders --presentations Api,Function --infrastructures SqlServer,Redis --tests UnitTests,IntegrationTests
+python "<skill-dir>/ddd_initializer.py" --root "<project-root>" --client Contoso --project Sales --domain Orders --presentations Api,Function --infrastructures SqlServer,Redis --tests UnitTests,IntegrationTests
 ```
 
 ```powershell
-python skills/dotnet-ddd-init/ddd_initializer.py --client Contoso --project Sales --solution-format sln
+python "<skill-dir>/ddd_initializer.py" --root "<project-root>" --client Contoso --project Sales --solution-format sln
 ```
 
 ```powershell
-python skills/dotnet-ddd-init/ddd_initializer.py --client Contoso --project Sales --add-project Infrastructures:Redis --add-project Presentations:Function
+python "<skill-dir>/ddd_initializer.py" --root "<project-root>" --client Contoso --project Sales --add-project Infrastructures:Redis --add-project Presentations:Function
 ```
 
 ```powershell
-python skills/dotnet-ddd-init/ddd_initializer.py --client Contoso --project Sales --remove-project Infrastructures:Redis
+python "<skill-dir>/ddd_initializer.py" --root "<project-root>" --client Contoso --project Sales --remove-project Infrastructures:Redis
 ```
 
 ## Guardrails

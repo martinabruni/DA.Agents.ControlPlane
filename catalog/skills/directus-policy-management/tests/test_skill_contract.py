@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 SKILL = Path(__file__).resolve().parents[1]
-ROOT = SKILL.parents[2]
+ROOT = Path.cwd()
 SCENARIOS = ROOT / "tests" / "scenarios" / SKILL.name
 
 
@@ -16,7 +16,6 @@ class SkillContractTests(unittest.TestCase):
             "skill": (SKILL / "SKILL.md").read_text(encoding="utf-8"),
             "execution": (SKILL / "references" / "execution.md").read_text(encoding="utf-8"),
         }
-        cls.scenarios = json.loads((SCENARIOS / "scenarios.yaml").read_text(encoding="utf-8"))
 
     def test_metadata_and_size(self):
         content = self.documents["skill"]
@@ -37,8 +36,12 @@ class SkillContractTests(unittest.TestCase):
                 self.assertIn("Completato quando:", section)
 
     def test_scenario_contracts_are_in_the_authored_documents(self):
-        self.assertEqual(self.scenarios["config"], {"mode": "static-contract", "network": False})
-        scenarios = self.scenarios["scenarios"]
+        path = SCENARIOS / "scenarios.yaml"
+        if not path.is_file():
+            self.skipTest("The target project has no BOB scenario fixture.")
+        contract = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(contract["config"], {"mode": "static-contract", "network": False})
+        scenarios = contract["scenarios"]
         names = [scenario["name"] for scenario in scenarios]
         self.assertEqual(len(names), len(set(names)))
         self.assertGreaterEqual(len(scenarios), 15)
@@ -64,24 +67,21 @@ class SkillContractTests(unittest.TestCase):
                     self.assertTrue((file.parent / target.split("#", 1)[0]).resolve().is_file())
 
     def test_transport_paths_resolve_and_no_credentials_are_loaded(self):
-        docs = [SKILL / "SKILL.md",
-                ROOT / ".github" / "skills" / "directus-cms" / "SKILL.md"]
-        for file in docs:
-            text = file.read_text(encoding="utf-8")
-            with self.subTest(file=file):
-                self.assertNotIn(r".agents\skills\directus-cms", text)
-                for path in re.findall(r"\.github\\skills\\directus-cms\\[\w.\\-]+", text):
-                    self.assertTrue((ROOT / path.replace("\\", "/")).exists(), path)
         combined = "\n".join(self.documents.values())
+        self.assertIn('"<skill-dir>/scripts/directus.py" --root "<project-root>"', combined)
+        self.assertNotRegex(combined, r"\.(?:agents|github|claude|codex)[/\\]skills[/\\]")
+        transport = SKILL.parent / "directus-cms"
+        if transport.is_dir():
+            self.assertTrue((transport / "scripts" / "directus.py").is_file())
         self.assertNotRegex(combined, r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b")
         self.assertNotIn("--token ", combined)
         self.assertNotIn("--password ", combined)
 
     def test_existing_manifest_uses_explicit_read_filters_and_fields(self):
-        manifest = json.loads(
-            (ROOT / "docs" / "reference" / "directus-bob-permissions.json")
-            .read_text(encoding="utf-8")
-        )
+        path = ROOT / "docs" / "reference" / "directus-bob-permissions.json"
+        if not path.is_file():
+            self.skipTest("The target project has no BOB permission manifest.")
+        manifest = json.loads(path.read_text(encoding="utf-8"))
         self.assertTrue(manifest)
         self.assertEqual(len(manifest), len({entry["collection"] for entry in manifest}))
         for entry in manifest:
@@ -95,10 +95,11 @@ class SkillContractTests(unittest.TestCase):
                 self.assertNotIn("user_created", entry["fields"])
                 self.assertNotIn("user_updated", entry["fields"])
 
-    def test_readme_catalog_and_acceptance_criteria_exist(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn(".github/skills/directus-policy-management/SKILL.md", readme)
-        criteria = (SCENARIOS / "acceptance-criteria.md").read_text(encoding="utf-8")
+    def test_project_acceptance_criteria_are_offline(self):
+        path = SCENARIOS / "acceptance-criteria.md"
+        if not path.is_file():
+            self.skipTest("The target project has no BOB acceptance criteria.")
+        criteria = path.read_text(encoding="utf-8")
         self.assertIn("do **not** execute an LLM", criteria)
 
 

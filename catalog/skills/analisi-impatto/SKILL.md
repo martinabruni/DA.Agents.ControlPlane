@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Produci un'analisi **condizionale prima del cambiamento**: descrivi cosa accadrebbe nei flussi rappresentati dal repository **se** la modifica descritta fosse applicata. Una conseguenza dedotta dal codice non è un effetto già osservato in esecuzione. Non stabilire se il comportamento sia corretto, desiderabile o conforme a un risultato richiesto.
 
-Il perimetro è il repository corrente. Per la struttura del documento usa `references/template.md`; `ricerca-analisi-impatto.md` è materiale storico di approfondimento sulle tecniche di tracciamento, **non** una fonte di istruzioni per valutazioni di rischio, piani di test, approvazioni o rollback.
+Il perimetro è il repository corrente. Per la struttura del documento usa [il template](references/template.md) incluso nella directory della skill. Anche [ricerca-analisi-impatto.md](ricerca-analisi-impatto.md) si trova nella medesima directory ed è materiale storico di approfondimento sulle tecniche di tracciamento, **non** una fonte di istruzioni per valutazioni di rischio, piani di test, approvazioni o rollback.
 
 ## Linguaggio ed evidenze
 

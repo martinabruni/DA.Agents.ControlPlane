@@ -12,21 +12,30 @@ le decisioni e i gate di approvazione. Questa skill resta il trasporto autentica
 
 ## 1. Individua gli ambienti
 
-Esegui dalla root del repository:
+Individua la root del progetto su cui stai lavorando (`git rev-parse --show-toplevel`
+o la directory di lavoro concordata per un progetto senza Git). Nei comandi seguenti
+sostituisci `<project-root>` con quel percorso e `<skill-dir>` con il percorso assoluto
+della directory che contiene il `SKILL.md` di `directus-cms`, ricavato dalla skill
+attiva. Esegui i comandi dalla root del progetto, anche se la skill e installata
+tramite junction, symlink o in una directory globale.
 
 ```powershell
-python .github\skills\directus-cms\scripts\directus.py environments
+python "<skill-dir>/scripts/directus.py" --root "<project-root>" environments
 ```
 
-Lo script legge internamente `directus.environments.local.json` nella root e restituisce
-solo nomi e disponibilita degli ambienti. URL e token restano nel processo dello script:
+Se `--root` e omesso, lo script usa la root Git della directory di lavoro, oppure
+la directory di lavoro stessa se esterna a Git. Legge internamente
+`directus.environments.local.json` nella root del progetto e restituisce solo nomi e
+disponibilita degli ambienti. URL e token restano nel processo dello script:
 non aprire il file con strumenti di lettura, non cercarne il contenuto e non passarli
 come argomenti, messaggi o variabili scritte nei comandi. Il JSON e in chiaro sul disco,
 non e un secret vault; Git lo ignora. Gli env del frontend restano indipendenti.
 
-- **Nessun ambiente disponibile:** se il file manca, esegui `... directus.py init`.
+- **Nessun ambiente disponibile:** se il file manca, esegui
+  `python "<skill-dir>/scripts/directus.py" --root "<project-root>" init`.
   Invita l'utente a compilare manualmente il file locale, usando come guida
-  `assets\directus.environments.example.json`. Chiedigli di confermare quando ha salvato,
+  `assets/directus.environments.example.json` nella directory della skill.
+  Chiedigli di confermare quando ha salvato,
   senza incollare credenziali in chat. Ripeti `environments` dopo la conferma.
 - **Un ambiente disponibile:** comunicalo senza chiedere una selezione:
   "Uso dev perche e l'unico ambiente configurato." Se l'utente aveva chiesto un ambiente
@@ -43,7 +52,7 @@ Gli ambienti incompleti non compaiono tra le scelte. I nomi sono identificatori 
 ## 2. Verifica l'accesso selezionato
 
 ```powershell
-python .github\skills\directus-cms\scripts\directus.py check --environment dev
+python "<skill-dir>/scripts/directus.py" --root "<project-root>" check --environment dev
 ```
 
 La verifica usa `/users/me?fields=id` senza esporre dati utente. Un successo conferma
@@ -54,7 +63,9 @@ Gli errori dello script hanno exit code non zero e messaggi senza credenziali.
 ## 3. Esegui soltanto l'operazione richiesta
 
 Usa lo script per tutte le richieste autenticate, compresi eventuali script di export
-che importano `Client` da `scripts\directus.py`. Il client legge la configurazione
+che importano `Client` da `scripts/directus.py` nella directory della skill, passando
+`Client(root=project_root, environment=...)` con la root del progetto target.
+Il client legge la configurazione
 internamente. Mantieni URL, token e attributi privati del client fuori dagli output.
 Usa percorsi API relativi, HTTPS (HTTP solo su loopback) e verifica TLS attiva.
 I redirect sono rifiutati per evitare di inoltrare il token a un'altra destinazione.
@@ -62,9 +73,9 @@ I redirect sono rifiutati per evitare di inoltrare il token a un'altra destinazi
 ### Letture ed esportazioni
 
 ```powershell
-python .github\skills\directus-cms\scripts\directus.py request --environment dev --path /items/pages
-python .github\skills\directus-cms\scripts\directus.py request --environment dev --path /files --paginate --output files.json
-python .github\skills\directus-cms\scripts\directus.py download --environment dev --id ID-ASSET --output assets\immagine.jpg
+python "<skill-dir>/scripts/directus.py" --root "<project-root>" request --environment dev --path /items/pages
+python "<skill-dir>/scripts/directus.py" --root "<project-root>" request --environment dev --path /files --paginate --output files.json
+python "<skill-dir>/scripts/directus.py" --root "<project-root>" download --environment dev --id ID-ASSET --output assets\immagine.jpg
 ```
 
 Gli output relativi sono salvati sotto `.artifacts\directus\<ambiente>\`; lo script
@@ -98,7 +109,7 @@ ruoli o permessi rendi esplicito l'impatto e chiedi conferma dello specifico pia
 Solo dopo la conferma:
 
 ```powershell
-python .github\skills\directus-cms\scripts\directus.py request --environment dev --method PATCH --path /items/pages/ID --body-file .artifacts\payload.json --confirm-write
+python "<skill-dir>/scripts/directus.py" --root "<project-root>" request --environment dev --method PATCH --path /items/pages/ID --body-file .artifacts\payload.json --confirm-write
 ```
 
 `POST`, `PATCH`, `PUT` e `DELETE` richiedono `--confirm-write`; non aggiungerlo prima
@@ -115,5 +126,5 @@ La creazione di questa skill non autorizza operazioni sul CMS.
 Per verificare lo script senza collegarti al CMS:
 
 ```powershell
-python -B -m unittest discover -s .github\skills\directus-cms\tests -v
+python -B -m unittest discover -s "<skill-dir>/tests" -v
 ```

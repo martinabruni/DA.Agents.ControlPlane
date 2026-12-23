@@ -1,0 +1,5 @@
+name = "default"
+description = ""
+instructions = ["behaviour.instructions.md"]
+skills = ["ask-matt/", "code-review/", "codebase-design/", "convert-documents-to-markdown/", "diagnosing-bugs/", "domain-modeling/", "find-skills/", "grill-me/", "grill-with-docs/", "grilling/", "handoff/", "implement/", "implement-spec/", "improve-codebase-architecture/", "merge/", "pr/", "prototype/", "research/", "retro/", "setup-matt-pocock-skills/", "setup-orchestration/", "skill-creator/", "tdd/", "teacher/", "to-pr/", "to-spec/", "to-tickets/", "triage/", "wayfinder/", "wizard/"]
+targets = ["agents"]

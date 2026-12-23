@@ -24,10 +24,12 @@ gia accertabili dai file o da letture autorizzate non richiedono un
 interrogatorio; le decisioni di accesso non si deducono da quei dettagli.
 
 Leggere il ramo pertinente di [execution.md](references/execution.md).
-Riutilizzare il [runbook verificato](../../../docs/directus-bob-access.md) e il
-[manifest di riferimento](../../../docs/reference/directus-bob-permissions.json)
-come fonti, non come configurazione universale: ID, 22 collection e conteggi
-sono specifici del campione BOB dev.
+Se pertinenti e presenti nella root del progetto target, consultare il runbook
+`docs/directus-bob-access.md` e il manifest
+`docs/reference/directus-bob-permissions.json` come fonti del caso BOB dev.
+ID, 22 collection e conteggi sono specifici di quel campione. Se i documenti
+non sono disponibili, ricostruire schema, regole e permessi dalle fonti del
+progetto corrente e dalle letture autorizzate.
 
 **Completato quando:** modalita e risultato richiesto sono espliciti.
 
@@ -35,11 +37,13 @@ sono specifici del campione BOB dev.
 
 Confermare ambiente e progetto target anche con un solo profilo. Nel ramo
 manuale raccogliere la conferma dalla UI, senza richiedere un token admin.
-Nel ramo API invocare [directus-cms](../directus-cms/SKILL.md), se non gia
-attiva, e usare dalla root:
+Nel ramo API invocare `directus-cms`, se non gia attiva, individuandola tra le
+skill disponibili. Seguire le sue istruzioni per ricavare `<skill-dir>` dalla
+directory del relativo `SKILL.md` e `<project-root>` dal progetto target.
+Eseguire dalla root del progetto:
 
 ```powershell
-python .github\skills\directus-cms\scripts\directus.py environments
+python "<skill-dir>/scripts/directus.py" --root "<project-root>" environments
 ```
 
 Fare scegliere i profili disponibili appropriati: amministrativo per le
@@ -99,8 +103,8 @@ rileggere gli ID assegnati, poi approvare il piano dei permessi/assegnazioni
 che li usa. Non inventare gli ID o riutilizzarli da un altro ambiente.
 
 Verificare i percorsi effettivi e il discriminatore polimorfico. Nel caso
-11.1.2, `_some` annidato sotto FK di card/traduzioni ha fallito; usare le
-condizioni atomiche documentate nel runbook e provarle in lettura sul target,
+11.1.2, `_some` annidato sotto FK di card/traduzioni ha fallito; verificare
+condizioni atomiche (usando il runbook del progetto se disponibile) e provarle in lettura sul target,
 senza copiare filtri di un'altra versione o indebolirli per eliminare l'errore.
 
 Mostrare impatto e cio che non cambia; chiedere approvazione esplicita del
@@ -183,11 +187,12 @@ con il perimetro autorizzato; non rimangono scritture o consegne date per fatte.
 
 ## Fonti e compatibilita
 
-- [Runbook del progetto](../../../docs/directus-bob-access.md): filtri verificati
+- Runbook del progetto target, se disponibile: filtri verificati
   e differenza tra configurazione CMS e consegna manuale.
 - [Directus access control](https://directus.com/docs/guides/auth/access-control):
   policy, utenti, ruoli, permessi additivi e campi.
 - [Directus permissions API](https://directus.com/docs/api/permissions):
   endpoint di riferimento; confrontare payload con la versione installata.
-- [Criteri e scenari offline](../../../tests/scenarios/directus-policy-management/acceptance-criteria.md):
-  verificare il contratto della skill senza contattare il CMS.
+- Test offline nella directory della skill (`tests/test_skill_contract.py`):
+  eseguire dalla root del progetto target. I criteri e gli scenari BOB, se presenti
+  sotto `tests/scenarios/directus-policy-management/` del progetto, integrano le verifiche.

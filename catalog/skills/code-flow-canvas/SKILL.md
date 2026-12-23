@@ -28,8 +28,10 @@ Raggruppa in un blocco le istruzioni che realizzano una singola azione osservabi
 
 Leggi [il contratto dati](references/flow-data.md) prima di costruire il modello. Scrivi il JSON di lavoro nell'area temporanea della sessione e genera l'HTML con il renderer incluso, senza riscrivere il template. Usa la lingua dell'utente per titoli e dettagli; l'interfaccia inclusa è italiana per `lang: "it"` e inglese negli altri casi.
 
+Sostituisci `<skill-dir>` con il percorso assoluto della directory che contiene questo `SKILL.md`, e usa percorsi di input e output risolti nel contesto del progetto o della sessione.
+
 ```text
-python <directory-della-skill>/scripts/render.py <flow.json> <destinazione.html>
+python "<skill-dir>/scripts/render.py" "<flow.json>" "<destinazione.html>"
 ```
 
 Il renderer usa solo Python 3 e crea un singolo HTML apribile offline. Usa la destinazione chiesta dall'utente; altrimenti salva negli artefatti della sessione, se disponibili, o nella directory di documentazione del progetto. Scegli un nome descrittivo non già occupato; per un aggiornamento esplicitamente richiesto usa `--overwrite`. Non modificare il codice analizzato.

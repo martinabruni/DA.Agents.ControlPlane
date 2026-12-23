@@ -16,7 +16,7 @@ originale di questa skill.
 Prima di apportare modifiche, verifica che `/setup-matt-pocock-skills` sia stata
 eseguita e completata nel repository corrente, non soltanto installata globalmente.
 
-- Leggi il `SKILL.md` della skill sorella `setup-matt-pocock-skills` per conoscere
+- Individua `setup-matt-pocock-skills` tra le skill disponibili e leggi il suo `SKILL.md` per conoscere
   i suoi criteri di completamento. Se non e disponibile, fermati e segnala che
   non puoi verificare il prerequisito.
 - Leggi `AGENTS.md` e `CLAUDE.md` alla radice, se presenti, e gli output del

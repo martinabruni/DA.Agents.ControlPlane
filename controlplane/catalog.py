@@ -21,6 +21,7 @@ from pathlib import Path
 CATALOG_DIRECTORY = Path(__file__).resolve().parent.parent / "catalog"
 MODES_FOLDER = "modes"
 TARGET_FOLDER = ".agents"
+PROVIDER_FOLDERS = {"standard": TARGET_FOLDER, "claude": ".claude"}
 TARGETS = ("agents",)
 TARGETS_KEY = "targets"
 _MODE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\Z")
@@ -193,9 +194,10 @@ def set_override(overrides: dict[Key, bool], key: Key, included: bool, default_i
         overrides[key] = included
 
 
-def target_path(entry: Entry) -> str:
+def target_path(entry: Entry, provider: str = "standard") -> str:
     suffix = "/" if entry.is_dir else ""
-    return f"{TARGET_FOLDER}/{entry.section}/{entry.name}{suffix}"
+    section = "rules" if provider == "claude" and entry.section == "instructions" else entry.section
+    return f"{PROVIDER_FOLDERS[provider]}/{section}/{entry.name}{suffix}"
 
 
 def package_references(catalog: Catalog, mode: Mode, included: set[Key]) -> dict[str, list[str]]:

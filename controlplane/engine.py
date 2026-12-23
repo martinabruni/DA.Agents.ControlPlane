@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .catalog import (
-    TARGET_FOLDER,
+    PROVIDER_FOLDERS,
     Catalog,
     CatalogError,
     Key,
@@ -44,6 +44,7 @@ class ProjectState:
     overrides: dict[str, dict[str, bool]] = field(default_factory=dict)
     owned_links: dict[str, str] = field(default_factory=dict)
     owned_excludes: list[str] = field(default_factory=list)
+    providers: list[str] = field(default_factory=lambda: ["standard"])
 
     def to_dict(self) -> dict[str, Any]:
         return {"version": STATE_VERSION, **asdict(self)}
@@ -70,6 +71,7 @@ class _Plan:
     changes: list[PlannedChange]
     creates: list[tuple[str, Path, Path]]
     removals: list[tuple[str, Path, Path]]
+    empty_directories: list[Path]
     unchanged: list[str]
     owned_links: dict[str, str]
     owned_excludes: list[str]
@@ -223,6 +225,7 @@ def _read_state(path: Path, root: Path) -> ProjectState | None:
         overrides=data.get("overrides"),
         owned_links=data.get("owned_links"),
         owned_excludes=data.get("owned_excludes"),
+        providers=data.get("providers", ["standard"]),
     )
     _validate_state(state)
     if os.path.normcase(state.repo_root) != os.path.normcase(str(root)):
@@ -236,12 +239,12 @@ def _ensure_repo_state(path: str | Path) -> tuple[Path, ProjectState]:
 
 
 def _link_name(relative: str) -> str | None:
-    """Return the entry name of a `.agents/<section>/<name>` path, or None if the path is not one."""
+    """Return the entry name of a supported provider link path, or None."""
     if "\\" in relative:
         return None
     pure = PurePosixPath(relative)
     parts = pure.parts
-    if pure.as_posix() != relative or len(parts) != 3 or parts[0] != TARGET_FOLDER:
+    if pure.as_posix() != relative or len(parts) != 3 or parts[0] not in PROVIDER_FOLDERS.values():
         return None
     if any(part in ("", ".", "..") for part in parts[1:]):
         return None
@@ -257,6 +260,7 @@ def _validate_state(state: ProjectState) -> None:
         or not isinstance(state.owned_excludes, list)
     ):
         raise ControlPlaneError("Project state is incomplete or invalid.")
+    _validate_providers(state.providers)
     for mode_id, entries in state.overrides.items():
         if (
             not isinstance(mode_id, str)
@@ -388,6 +392,24 @@ def set_mode(path: str | Path, mode_id: str, *, catalog: Catalog | None = None) 
     return state
 
 
+def _validate_providers(providers: list[str]) -> None:
+    if (
+        not isinstance(providers, list)
+        or not providers
+        or any(not isinstance(provider, str) or provider not in PROVIDER_FOLDERS for provider in providers)
+        or len(set(providers)) != len(providers)
+    ):
+        raise ControlPlaneError("Select one or more distinct supported providers.")
+
+
+def set_providers(path: str | Path, providers: list[str]) -> ProjectState:
+    _validate_providers(providers)
+    _, state = _ensure_repo_state(path)
+    state.providers = [provider for provider in PROVIDER_FOLDERS if provider in providers]
+    _save_state(state)
+    return state
+
+
 def get_project_overrides(path: str | Path, mode_id: str) -> dict[Key, bool]:
     _, state = _ensure_repo_state(path)
     return _parse_overrides(state.overrides.get(mode_id, {}))
@@ -427,14 +449,18 @@ def save_project_overrides(
 
 
 def desired_links(state: ProjectState, catalog: Catalog) -> dict[str, Path]:
-    """Map each selected `.agents/<section>/<name>` path to its catalog source."""
+    """Map the selected entries for every enabled provider to their catalog sources."""
     mode = _find_mode(catalog, state.mode)
     selected = effective_keys(catalog, mode, _parse_overrides(state.overrides.get(state.mode, {})))
     links: dict[str, Path] = {}
     for section, entries in catalog.sections.items():
         for entry in entries:
             if (section, entry.name) in selected:
-                links[target_path(entry).rstrip("/")] = entry.path
+                for provider in state.providers:
+                    relative = target_path(entry, provider).rstrip("/")
+                    if relative in links and links[relative] != entry.path:
+                        raise ControlPlaneError(f"Multiple catalog entries map to {relative}.")
+                    links[relative] = entry.path
     return links
 
 
@@ -711,6 +737,37 @@ def _conflict(relative: str, detail: str) -> PlannedChange:
     return PlannedChange("conflict", relative, detail)
 
 
+def _empty_provider_directories(
+    root: Path, removals: set[Path], creates: set[Path]
+) -> list[Path]:
+    """Predict empty provider sections and roots after link changes, without following links."""
+    empty: list[Path] = []
+    disappearing = set(removals)
+    for folder in PROVIDER_FOLDERS.values():
+        provider = root / folder
+        if _is_reparse(provider) or not provider.is_dir():
+            continue
+        sections = [child for child in provider.iterdir() if not _is_reparse(child) and child.is_dir()]
+        for directory in [*sorted(sections), provider]:
+            if any(directory in target.parents for target in creates):
+                continue
+            if any(child not in disappearing for child in directory.iterdir()):
+                continue
+            if _tracked(root, directory.relative_to(root).as_posix()):
+                continue
+            empty.append(directory)
+            disappearing.add(directory)
+    return empty
+
+
+def _prune_directories(root: Path, directories: list[Path], undo: list[Callable[[], None]], changed: list[str]) -> None:
+    for directory in directories:
+        _assert_no_reparse_components(directory)
+        directory.rmdir()
+        undo.append(partial(directory.mkdir))
+        changed.append(directory.relative_to(root).as_posix())
+
+
 def _build_plan(root: Path, state: ProjectState, catalog: Catalog) -> _Plan:
     desired = desired_links(state, catalog)
     changes: list[PlannedChange] = []
@@ -761,6 +818,12 @@ def _build_plan(root: Path, state: ProjectState, catalog: Catalog) -> _Plan:
             changes.append(PlannedChange("remove", relative, "no longer selected"))
             released.append(relative)
 
+    empty_directories = _empty_provider_directories(
+        root, {target for _, target, _ in removals}, {target for _, target, _ in creates}
+    )
+    for directory in empty_directories:
+        changes.append(PlannedChange("remove", directory.relative_to(root).as_posix(), "empty directory"))
+
     exclude = _exclude_path(root)
     existed = exclude.exists()
     base = exclude.read_bytes() if existed else b""
@@ -781,6 +844,7 @@ def _build_plan(root: Path, state: ProjectState, catalog: Catalog) -> _Plan:
         changes=changes,
         creates=creates,
         removals=removals,
+        empty_directories=empty_directories,
         unchanged=unchanged,
         owned_links=owned_links,
         owned_excludes=owned_excludes,
@@ -838,6 +902,7 @@ def apply_project(
             _create_link(target, source)
             undo.append(partial(_remove_link, target))
             changed.append(relative)
+        _prune_directories(root, plan.empty_directories, undo, changed)
         if plan.exclude_updated != plan.exclude_base:
             _atomic_write(plan.exclude_path, plan.exclude_updated)
             undo.append(partial(_restore_file, plan.exclude_path, plan.exclude_base if plan.exclude_existed else None))
@@ -853,7 +918,7 @@ def apply_project(
 def status_project(path: str | Path) -> list[str]:
     root, state = _ensure_repo_state(path)
     override_count = sum(len(entries) for entries in state.overrides.values())
-    rows = [f"Project: {root}", f"Mode: {state.mode}", f"Project overrides: {override_count}"]
+    rows = [f"Project: {root}", f"Mode: {state.mode}", f"Providers: {', '.join(state.providers)}", f"Project overrides: {override_count}"]
     for relative, source in sorted(state.owned_links.items()):
         target = _safe_repo_path(root, relative, allow_leaf_reparse=True)
         if not os.path.lexists(target):
@@ -925,6 +990,7 @@ def clean_project(path: str | Path) -> tuple[str, ...]:
             raise ControlPlaneError(f"Refusing to remove changed engine-owned link: {relative}")
         removals.append((relative, target, Path(source)))
 
+    empty_directories = _empty_provider_directories(root, {target for _, target, _ in removals}, set())
     exclude = _exclude_path(root)
     existed = exclude.exists()
     original = exclude.read_bytes() if existed else b""
@@ -943,6 +1009,7 @@ def clean_project(path: str | Path) -> tuple[str, ...]:
             _remove_link(target)
             undo.append(partial(_create_link, target, source))
             changed.append(relative)
+        _prune_directories(root, empty_directories, undo, changed)
         if updated != original:
             _atomic_write(exclude, updated)
             undo.append(partial(_restore_file, exclude, original if existed else None))

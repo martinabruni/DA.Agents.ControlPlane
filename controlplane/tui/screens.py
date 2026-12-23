@@ -1,4 +1,4 @@
-"""Wizard screens: Welcome -> Source (load, clone or create) -> Profile -> Review.
+"""Wizard screens: Welcome -> Source -> Providers -> Profile -> Review.
 
 Profile opens a modal to edit the mode package, either for this project only or for the whole catalog.
 """
@@ -23,6 +23,7 @@ from ..catalog import (
     Entry,
     Key,
     Mode,
+    PROVIDER_FOLDERS,
     default_keys,
     effective_keys,
     mode_resolutions,
@@ -36,17 +37,20 @@ from ..engine import (
     ProjectState,
     adopt_project,
     apply_project,
+    clean_project,
     clone_project,
     create_project,
     desired_links,
     get_project_overrides,
     plan_project,
     save_project_overrides,
+    set_providers,
 )
 from .folder_picker import pick_folder
 from .tokens import COLORS
 
-TOTAL_STEPS = 4
+TOTAL_STEPS = 5
+PROVIDER_LABELS = {"standard": "Standard", "claude": "Claude"}
 FOLDER_FIELDS = {"path", "dest", "parent"}
 NEW_FOLDER_FIELDS = {"dest", "parent"}
 
@@ -94,6 +98,7 @@ class ProjectInfo:
     name: str
     path: str
     branch: str = "-"
+    providers: tuple[str, ...] = ("standard",)
 
 
 @dataclass(frozen=True)
@@ -117,6 +122,7 @@ class ProjectCard(Vertical):
         yield Static("", id="card-name", classes="text-heading")
         yield Static("", id="card-path", classes="text-meta")
         yield Static("", id="card-meta", classes="text-body")
+        yield Static("", id="card-providers", classes="text-meta")
 
     def on_mount(self) -> None:
         self.update_card()
@@ -129,6 +135,7 @@ class ProjectCard(Vertical):
         self.query_one("#card-name", Static).update(project.name)
         self.query_one("#card-path", Static).update(project.path)
         self.query_one("#card-meta", Static).update(f"{project.branch} · {mode.name if mode else 'nessuna modalità'}")
+        self.query_one("#card-providers", Static).update(" · ".join(PROVIDER_LABELS[item] for item in project.providers))
 
 
 class ProjectOverlay(Horizontal):
@@ -230,7 +237,7 @@ class SourceScreen(WizardScreen):
         except ENGINE_ERRORS as exc:
             self.app.notify(str(exc), severity="error")
             return
-        self.app.push_screen(ProfileScreen())
+        self.app.push_screen(ProviderScreen(tuple(state.providers)))
 
     def _open(self, values: dict[str, str]) -> ProjectState:
         if self.kind == "load":
@@ -240,8 +247,78 @@ class SourceScreen(WizardScreen):
         return create_project(values["parent"], values["name"])
 
 
-class ProfileScreen(WizardScreen):
+class ProviderScreen(WizardScreen):
     STEP = 3
+    STEP_TITLE = "Compatibilità"
+    SHOWS_PROJECT = False
+
+    def __init__(self, providers: tuple[str, ...]) -> None:
+        super().__init__()
+        self.selected = set(providers)
+
+    def body(self) -> ComposeResult:
+        with Horizontal(id="provider-layout"):
+            with Vertical(id="provider-center"):
+                with Vertical(id="main", classes="panel"):
+                    yield Static("Quali provider vuoi utilizzare?", classes="text-heading")
+                    yield Static("Puoi attivarne più di uno per lo stesso progetto.", classes="text-meta")
+                    with Horizontal(id="provider-tiles"):
+                        for provider in PROVIDER_FOLDERS:
+                            yield Button(self._label(provider), id=f"provider-{provider}",
+                                         variant="primary" if provider in self.selected else "default")
+                    yield Button("Continua", id="continue", variant="primary", disabled=not self.selected)
+                    yield Button("Indietro", id="back")
+            with Vertical(id="provider-sidebar"):
+                yield ProjectCard()
+                with Vertical(id="provider-targets"):
+                    yield Static("Destinazioni", classes="text-heading")
+                    yield Static(self._destinations(), id="provider-destinations", classes="text-meta")
+
+    def on_mount(self) -> None:
+        self._show_selected()
+
+    def _show_selected(self) -> None:
+        labels = [PROVIDER_LABELS[provider] for provider in PROVIDER_FOLDERS if provider in self.selected]
+        self.query_one("#card-providers", Static).update(" · ".join(labels) or "Nessun provider")
+        self.query_one("#provider-destinations", Static).update(self._destinations())
+        self.query_one("#continue", Button).disabled = not self.selected
+
+    def _label(self, provider: str) -> str:
+        status = "Attivo" if provider in self.selected else "Inattivo"
+        return f"{PROVIDER_LABELS[provider]}\n{PROVIDER_FOLDERS[provider]}/\n{status}"
+
+    def _destinations(self) -> str:
+        lines = []
+        for provider in PROVIDER_FOLDERS:
+            if provider in self.selected:
+                root = PROVIDER_FOLDERS[provider]
+                instructions = "rules" if provider == "claude" else "instructions"
+                lines.append(f"{root}/ → skills/, {instructions}/, agents/")
+        return "\n".join(lines) or "Seleziona almeno un provider."
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        button_id = event.button.id or ""
+        if button_id.startswith("provider-"):
+            provider = button_id.removeprefix("provider-")
+            self.selected.symmetric_difference_update({provider})
+            event.button.label = self._label(provider)
+            event.button.variant = "primary" if provider in self.selected else "default"
+            self._show_selected()
+        elif button_id == "back":
+            self.app.pop_screen()
+        elif button_id == "continue" and self.selected and self.app.project is not None:
+            try:
+                state = set_providers(self.app.project.path, list(self.selected))
+            except ENGINE_ERRORS as exc:
+                self.app.notify(str(exc), severity="error")
+                return
+            self.app.project.providers = tuple(state.providers)
+            self.query_one(ProjectCard).update_card()
+            self.app.push_screen(ProfileScreen())
+
+
+class ProfileScreen(WizardScreen):
+    STEP = 4
     STEP_TITLE = "Profilo"
 
     def body(self) -> ComposeResult:
@@ -472,8 +549,9 @@ class PackageScreen(ModalScreen[PackageChoice | None]):
 
 
 class ReviewScreen(WizardScreen):
-    STEP = 4
+    STEP = 5
     STEP_TITLE = "Anteprima"
+    SHOWS_PROJECT = False
 
     def body(self) -> ComposeResult:
         mode = self.app.current_mode()
@@ -490,21 +568,33 @@ class ReviewScreen(WizardScreen):
                 rows = [self._change_text(change, links) for change in changes]
             except ENGINE_ERRORS as exc:
                 error = str(exc)
-        with Vertical(id="main", classes="panel"):
-            yield Static("Collegamenti da creare", classes="text-heading")
-            yield Static(
-                f"Profilo {mode.name if mode else '-'} su {project.name if project else '-'}. "
-                "I link vengono creati solo con Applica.",
-                classes="text-meta",
-            )
-            if error is not None:
-                yield Static(error, classes="text-warning")
-            elif not changes:
-                yield Static("Nessun link da creare", classes="text-body")
-            for row in rows:
-                yield Static(row, classes="change-row")
-            yield Button("Applica", id="apply", variant="primary", disabled=error is not None or not changes)
-            yield Button("Indietro", id="back")
+        has_conflicts = any(change.action == "conflict" for change in changes)
+        with Horizontal(id="review-layout"):
+            with Vertical(id="review-center"):
+                with Vertical(id="main", classes="panel"):
+                    yield Button(
+                        "Applica", id="apply", variant="primary",
+                        disabled=error is not None or not changes or has_conflicts,
+                    )
+                    yield Button("Indietro", id="back")
+                    if has_conflicts:
+                        yield Button("Clean", id="clean", variant="warning")
+                        yield Static(
+                            "Clean rimuove tutti i collegamenti gestiti e aggiorna l'anteprima.",
+                            classes="text-meta",
+                        )
+            with Vertical(id="review-sidebar"):
+                if project is not None:
+                    yield ProjectCard()
+                with Vertical(id="review-diff"):
+                    yield Static("Diff anteprima", classes="text-heading")
+                    with VerticalScroll(id="review-diff-scroll"):
+                        if error is not None:
+                            yield Static(error, classes="text-warning")
+                        elif not changes:
+                            yield Static("Nessuna modifica prevista", classes="text-body")
+                        for row in rows:
+                            yield Static(row, classes="change-row")
 
     def _plan(self) -> tuple[list[PlannedChange], dict[str, Path]]:
         project = self.app.project
@@ -538,8 +628,22 @@ class ReviewScreen(WizardScreen):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "apply":
             self._apply()
+        elif event.button.id == "clean":
+            self._clean()
         elif event.button.id == "back":
             self.app.pop_screen()
+
+    def _clean(self) -> None:
+        project = self.app.project
+        if project is None:
+            return
+        try:
+            clean_project(project.path)
+        except ENGINE_ERRORS as exc:
+            self.app.notify(str(exc), severity="error")
+            return
+        self.app.notify("Clean completato. Anteprima aggiornata.")
+        self.refresh(recompose=True)
 
     def _apply(self) -> None:
         project = self.app.project
@@ -582,6 +686,63 @@ ProjectOverlay {
     height: auto;
     offset-y: 1;
     padding: 0 $space-sm;
+}
+
+#review-layout, #provider-layout {
+    width: 100%;
+    height: 1fr;
+}
+
+#provider-tiles {
+    height: 7;
+}
+
+#provider-tiles > Button {
+    width: 1fr;
+    height: 100%;
+    margin: 0 1;
+}
+
+#review-center, #provider-center {
+    width: 1fr;
+    height: 100%;
+    align: center middle;
+}
+
+#review-center > .panel, #provider-center > .panel {
+    max-width: 100%;
+}
+
+#review-sidebar, #provider-sidebar {
+    width: 40%;
+    height: 100%;
+    padding: $space-xs $space-sm;
+}
+
+#review-sidebar > ProjectCard, #provider-sidebar > ProjectCard {
+    width: 100%;
+    margin-bottom: $space-xs;
+}
+
+#provider-targets {
+    width: 100%;
+    height: auto;
+    background: $panel;
+    border: round $border;
+    padding: $space-xs $space-sm;
+}
+
+#review-diff {
+    width: 100%;
+    height: 1fr;
+    background: $panel;
+    border: round $border;
+    padding: $space-xs $space-sm;
+}
+
+#review-diff-scroll {
+    width: 100%;
+    height: 1fr;
 }
 
 .panel {

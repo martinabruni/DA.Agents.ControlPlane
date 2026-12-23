@@ -350,6 +350,31 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(self.junction.is_junction())
         self.assertTrue(self.catalog_reviewer.is_file())
         self.assertNotIn(b"/" + LINK_REVIEWER.encode(), self.exclude.read_bytes())
+        self.assertFalse(self.hard_link.parent.exists())
+
+    def test_apply_removes_empty_sections_and_preserves_local_content(self) -> None:
+        adopt_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        stale = self.repo / ".claude" / "skills"
+        stale.mkdir(parents=True)
+        local = self.repo / ".agents" / "skills" / "local.md"
+        local.write_text("local", encoding="utf-8")
+        set_mode(self.repo, "hardening", catalog=self.catalog)
+        plan = plan_project(self.repo, catalog=self.catalog)
+        self.assertIn(("remove", ".claude/skills"), {(change.action, change.path) for change in plan})
+        apply_project(self.repo, catalog=self.catalog)
+        self.assertFalse(stale.parent.exists())
+        self.assertTrue(local.is_file())
+        self.assertFalse(self.junction.exists())
+        self.assertTrue(self.hard_link.exists())
+        self.assertFalse(apply_project(self.repo, catalog=self.catalog).changed)
+
+    def test_clean_removes_empty_provider_root(self) -> None:
+        adopt_project(self.repo)
+        apply_project(self.repo, catalog=self.catalog)
+        clean_project(self.repo)
+        self.assertFalse((self.repo / ".agents").exists())
+        self.assertTrue(self.catalog_skill.is_dir())
 
 
 if __name__ == "__main__":

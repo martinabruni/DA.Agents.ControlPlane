@@ -28,13 +28,14 @@ def _current_branch(path: str) -> str:
     return result.stdout.strip() or "-"
 
 
-class ControlPlaneApp(App[None]):
+class ControlPlaneApp(App[bool]):
     TITLE = "DA Agents Control Plane"
     SUB_TITLE = "Configurazione locale"
     CSS = BASE_CSS + SCREENS_CSS
     AUTO_FOCUS = ""
     BINDINGS = [
         Binding("ctrl+q", "quit", "Esci"),
+        Binding("ctrl+r", "restart", "Riavvia"),
         Binding("r", "rescan", "Ricarica catalogo"),
     ]
 
@@ -75,6 +76,7 @@ class ControlPlaneApp(App[None]):
             name=Path(state.repo_root).name,
             path=state.repo_root,
             branch=_current_branch(state.repo_root),
+            providers=tuple(state.providers),
         )
         self.mode_id = state.mode
 
@@ -105,6 +107,9 @@ class ControlPlaneApp(App[None]):
         if isinstance(self.screen, WizardScreen):
             self.screen.refresh_catalog()
 
+    def action_restart(self) -> None:
+        self.exit(True)
 
-def run() -> None:
-    ControlPlaneApp().run()
+
+def run() -> bool:
+    return bool(ControlPlaneApp().run())

@@ -1,8 +1,9 @@
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
-from .catalog import CatalogError, Key, scan_catalog
+from .catalog import PROVIDER_FOLDERS, CatalogError, Key, scan_catalog
 from .engine import (
     ControlPlaneError,
     adopt_project,
@@ -13,8 +14,12 @@ from .engine import (
     plan_project,
     save_project_overrides,
     set_mode,
+    set_providers,
     status_project,
 )
+from .skill_updates import skill_sources, update_skills
+
+RESTART_EXIT_CODE = 75
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -43,6 +48,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     configure.add_argument("path")
     configure.add_argument("--mode", help="Mode id; defaults to the repository's current mode.")
+    configure.add_argument("--providers", nargs="+", choices=tuple(PROVIDER_FOLDERS),
+                           help="Enabled providers; defaults to the repository's current selection.")
     configure.add_argument(
         "--include",
         nargs="+",
@@ -59,6 +66,9 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     commands.add_parser("catalog", help="List catalog sections, entries and modes.")
+    update = commands.add_parser("update-skills", help="Refresh registered catalog skills via npx skills.")
+    update.add_argument("names", nargs="*", help="Skill names; defaults to all registered sources.")
+    update.add_argument("--list", action="store_true", help="List registered skill sources without downloading.")
 
     for name, help_text in (
         ("preview", "Show planned project changes without applying them."),
@@ -71,7 +81,8 @@ def _parser() -> argparse.ArgumentParser:
         if name in ("apply", "clean"):
             command.add_argument("--yes", action="store_true", help="Confirm this explicit operation without a prompt.")
 
-    commands.add_parser("tui", help="Launch the keyboard- and mouse-driven Textual interface.")
+    tui = commands.add_parser("tui", help="Launch the keyboard- and mouse-driven Textual interface.")
+    tui.add_argument("--session", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
@@ -138,9 +149,18 @@ def main(argv: list[str] | None = None) -> int:
             mode_id = args.mode or adopt_project(args.path).mode
             set_mode(args.path, mode_id)
             state = save_project_overrides(args.path, mode_id, overrides)
+            if args.providers is not None:
+                state = set_providers(args.path, list(dict.fromkeys(args.providers)))
             print(f"Saved profile for {state.repo_root}: mode {mode_id}")
         elif args.command == "catalog":
             _show_catalog()
+        elif args.command == "update-skills":
+            if args.list:
+                for name, source in sorted(skill_sources().items()):
+                    print(f"{name}: {source}")
+            else:
+                updated = update_skills(args.names)
+                print("Updated catalog skills: " + (", ".join(updated) or "none"))
         elif args.command == "preview":
             plan = plan_project(args.path)
             if not plan:
@@ -171,6 +191,11 @@ def main(argv: list[str] | None = None) -> int:
             changed = clean_project(args.path)
             print("Removed: " + (", ".join(changed) or "none"))
         elif args.command == "tui":
+            if not args.session:
+                while True:
+                    result = subprocess.run([sys.executable, "-m", "controlplane", "tui", "--session"], check=False)
+                    if result.returncode != RESTART_EXIT_CODE:
+                        return result.returncode
             try:
                 from .tui import run
             except ModuleNotFoundError as exc:
@@ -191,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
                     ) from exc
                 raise
 
-            run()
+            return RESTART_EXIT_CODE if run() else 0
         return 0
     except (ControlPlaneError, CatalogError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)

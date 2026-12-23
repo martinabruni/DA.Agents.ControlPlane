@@ -7,14 +7,14 @@ A local Windows CLI and first Textual interface for applying selected agent guid
 - Project state (the selected mode and per-project overrides) lives under `%LOCALAPPDATA%\DA.Agents.ControlPlane` (or `DA_CONTROLPLANE_HOME` when explicitly set), never in a repository or in the catalog. State written by earlier versions is discarded.
 - The catalog is the `catalog` folder. Its sections are the folders directly under it (for example `skills`, `agents`, `instructions`); their entries are the direct children, whose contents are never scanned. Modes are `catalog/modes/<id>.toml` files that list entries by name. The UI reads the folder at every start and on `r`, so adding or removing a folder changes the UI without code changes.
 - Name rules in a mode: `name/` must match a folder, `name.ext` must match a file, and `name` matches either.
-- Each selected entry becomes a link at `.agents/<section>/<name>` in the repository: an NTFS junction for a folder, a hard link for a file. There is no copy fallback. Hard links require the catalog and the repository to be on the same drive, so editing a linked file edits the catalog file.
-- Cleanup removes only links the engine created. Removing a junction never touches its target, and removing a hard link keeps the catalog file.
+- Each selected entry becomes a link for every enabled provider: Standard uses `.agents/<section>/<name>` and Claude uses `.claude/<section>/<name>` (instructions go under `.claude/rules/`). Both providers can be enabled simultaneously. Existing projects default to Standard. Folder links are NTFS junctions and file links are hard links. There is no copy fallback. Hard links require the catalog and the repository to be on the same drive, so editing a linked file edits the catalog file.
+- Apply and cleanup remove deselected engine-owned links, then remove empty provider section directories and provider roots. Removing a junction never touches its target, and removing a hard link keeps the catalog file.
 - Tracked paths, unmanaged files, and links at target paths cause a conflict rather than an overwrite.
 - Only engine-owned link paths get anchored entries in Git's `info/exclude`. Normal `.gitignore` and other exclude entries are left alone. In linked worktrees Git may resolve `info/exclude` to shared repository metadata, so its exclusions can apply across worktrees.
 - `apply` previews the exact plan and requires confirmation (or `--yes`). `clean` is separate and explicit. Applying twice is a no-op. No project scripts or AI/external workflows are run.
 - A mode is a package of catalog entries; its guidance text is not written into repositories.
 - Editing a package has two scopes: rewrite the mode file in the catalog (affects every project), or save only for the current project (stored in state; the catalog is not changed).
-- At runtime, a clone is the only network operation and is performed only by the explicit `repo clone` command or TUI button. Credential-bearing URL user information, query strings, and fragments are refused because Git may save a remote URL in repository metadata; use Git Credential Manager or a credential-free SSH URL. The URL is not stored in control-plane state, and clone errors do not print it. `repo create` creates a new folder and runs `git init` in it.
+- Network operations are initiated explicitly by `repo clone` (or its TUI button) and `update-skills`. Credential-bearing URL user information, query strings, and fragments are refused for cloning because Git may save a remote URL in repository metadata. Use Git Credential Manager or a credential-free SSH URL. The URL is not stored in control-plane state, and clone errors do not print it. `repo create` creates a new folder and runs `git init` in it.
 
 ## Run
 
@@ -22,8 +22,12 @@ Use Python 3.14 or newer. From this repository:
 
 ```powershell
 python -m controlplane catalog
+python -m controlplane update-skills --list
+python -m controlplane update-skills domain-modeling
+python -m controlplane update-skills
 python -m controlplane repo adopt C:\work\my-repo
 python -m controlplane profile configure C:\work\my-repo --mode hardening --include agents:reviewer
+python -m controlplane profile configure C:\work\my-repo --mode hardening --providers standard claude
 python -m controlplane preview C:\work\my-repo
 python -m controlplane apply C:\work\my-repo
 python -m controlplane status C:\work\my-repo
@@ -43,7 +47,9 @@ python -m venv "$env:LOCALAPPDATA\DA.Agents.ControlPlane\venv"
 
 The folder picker opens in `PICKER_START_DIR`, read from the environment or from a `.env` file at the repository root (copy `.env.example`). The file is git-ignored.
 
-The catalog contents are editable selection content, not executable configuration. The app does not fetch catalog content, run it, or change any client configuration outside the repositories you explicitly apply to.
+The catalog contents are editable selection content. `update-skills` requires Node.js and npm, fetches the external skills registered in `catalog/skill-sources.toml` through `npx skills@latest`, and replaces their catalog directories after successful downloads. Existing junctions pick up the new contents. Omit a skill from the manifest to manage it manually. Review the catalog changes with Git, since refreshing a registered skill replaces its contents with the upstream version. The `--list` option lists registered sources without fetching anything.
+
+In the TUI, click **Riavvia** in the footer or press `Ctrl+R` to restart the application process in the current terminal window, retaining the window position and size.
 
 ## Checks
 

@@ -5,4 +5,6 @@ Make the smallest complete change for the requested outcome. Preserve existing b
 Inspect the repository before editing. Explain assumptions and surface blockers instead of guessing at destructive behavior.
 Run focused checks for the changed behavior and report what was not verified.
 """
+instructions = ["behaviour.instructions.md"]
+skills = ["diagnosing-bugs/", "grill-me/", "grill-with-docs/", "grilling/", "handoff/", "implement/", "implement-spec/", "merge/", "prototype/", "research/", "setup-matt-pocock-skills/", "setup-orchestration/", "tdd/", "teacher/", "to-pr/", "to-spec/", "to-tickets/", "triage/", "wayfinder/", "wizard/"]
 targets = ["agents"]

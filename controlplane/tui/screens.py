@@ -85,6 +85,7 @@ REFERENCE_REASONS = {
 
 ACTION_COLOURS = {
     "create": COLORS["success"],
+    "update": COLORS["success"],
     "remove": COLORS["warning"],
     "drop": COLORS["warning"],
     "conflict": COLORS["error"],
@@ -294,6 +295,10 @@ class ProviderScreen(WizardScreen):
                 root = PROVIDER_FOLDERS[provider]
                 instructions = "rules" if provider == "claude" else "instructions"
                 lines.append(f"{root}/ → skills/, {instructions}/, agents/")
+                if provider == "standard":
+                    lines.append("MCP e plugin → .codex/config.toml, .agents/plugins/")
+                else:
+                    lines.append("MCP → .mcp.json · plugin → .claude/skills/")
         return "\n".join(lines) or "Seleziona almeno un provider."
 
     def on_button_pressed(self, event: Button.Pressed) -> None:

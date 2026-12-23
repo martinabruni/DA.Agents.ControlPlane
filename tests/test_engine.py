@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +21,7 @@ from controlplane.engine import (
     plan_project,
     save_project_overrides,
     set_mode,
+    set_providers,
     status_project,
 )
 from controlplane.paths import project_state_directory
@@ -375,6 +377,87 @@ class EngineTests(unittest.TestCase):
         clean_project(self.repo)
         self.assertFalse((self.repo / ".agents").exists())
         self.assertTrue(self.catalog_skill.is_dir())
+
+    def native_catalog(self):
+        root = self.catalog.root
+        mcp = root / "mcp"
+        mcp.mkdir()
+        (mcp / "docs.json").write_text(json.dumps({
+            "type": "streamable-http", "url": "https://example.invalid/mcp",
+        }), encoding="utf-8")
+        (mcp / "browser.json").write_text(json.dumps({
+            "type": "stdio", "command": "npx", "args": ["example-mcp"],
+        }), encoding="utf-8")
+        plugin = root / "plugins" / "browser-tools"
+        (plugin / ".claude-plugin").mkdir(parents=True)
+        manifest = json.dumps({"name": "browser-tools", "version": "1.0.0"})
+        (plugin / "plugin.json").write_text(manifest, encoding="utf-8")
+        (plugin / ".claude-plugin" / "plugin.json").write_text(manifest, encoding="utf-8")
+        instructions = root / "instructions"
+        instructions.mkdir()
+        (instructions / "mvp.instructions.md").write_text("# MVP\n", encoding="utf-8")
+        (root / "modes" / "native.toml").write_text(
+            'name = "Native"\nguidance = "Build the essential flow."\n'
+            'instructions = ["mvp.instructions.md"]\nmcp = ["docs.json", "browser.json"]\n'
+            'plugins = ["browser-tools/"]\n', encoding="utf-8",
+        )
+        return scan_catalog(root)
+
+    def test_native_mcp_and_plugin_apply_update_and_clean(self) -> None:
+        catalog = self.native_catalog()
+        adopt_project(self.repo)
+        set_mode(self.repo, "native", catalog=catalog)
+        set_providers(self.repo, ["standard", "claude"])
+        codex_config = self.repo / ".codex" / "config.toml"
+        claude_mcp = self.repo / ".mcp.json"
+        marketplace = self.repo / ".agents" / "plugins" / "marketplace.json"
+        plan = plan_project(self.repo, catalog=catalog)
+        self.assertIn(("create", ".codex/config.toml"), {(change.action, change.path) for change in plan})
+        apply_project(self.repo, catalog=catalog)
+        config = tomllib.loads(codex_config.read_text(encoding="utf-8"))
+        self.assertIn("Build the essential flow.", config["developer_instructions"])
+        self.assertIn(".agents/instructions/mvp.instructions.md", config["developer_instructions"])
+        self.assertEqual(config["mcp_servers"]["docs"]["url"], "https://example.invalid/mcp")
+        self.assertEqual(config["mcp_servers"]["browser"]["args"], ["example-mcp"])
+        self.assertTrue(config["plugins"]["browser-tools@da-control-plane"]["enabled"])
+        self.assertEqual(json.loads(claude_mcp.read_text())["mcpServers"]["docs"]["type"], "http")
+        self.assertEqual(json.loads(marketplace.read_text())["plugins"][0]["source"]["path"], "./.agents/plugins/browser-tools")
+        self.assertTrue((self.repo / ".claude/skills/browser-tools").is_junction())
+        self.assertEqual(self.git("status", "--porcelain").stdout, b"")
+        self.assertFalse(apply_project(self.repo, catalog=catalog).changed)
+
+        save_project_overrides(self.repo, "native", {("mcp", "docs.json"): False}, catalog=catalog)
+        update = apply_project(self.repo, catalog=catalog)
+        self.assertIn(".codex/config.toml", update.changed)
+        self.assertNotIn("docs", tomllib.loads(codex_config.read_text())["mcp_servers"])
+        self.assertNotIn("docs", json.loads(claude_mcp.read_text())["mcpServers"])
+        clean_project(self.repo)
+        self.assertFalse(codex_config.exists())
+        self.assertFalse(claude_mcp.exists())
+        self.assertFalse(marketplace.exists())
+        self.assertFalse((self.repo / ".agents").exists())
+        self.assertFalse((self.repo / ".claude").exists())
+        self.assertTrue((catalog.root / "plugins/browser-tools/plugin.json").is_file())
+        self.assertNotIn(b"/.codex/config.toml", self.exclude.read_bytes())
+
+    def test_native_config_conflicts_preserve_user_files(self) -> None:
+        catalog = self.native_catalog()
+        adopt_project(self.repo)
+        set_mode(self.repo, "native", catalog=catalog)
+        path = self.repo / ".codex/config.toml"
+        path.parent.mkdir()
+        path.write_text('model = "custom"\n', encoding="utf-8")
+        with self.assertRaisesRegex(ControlPlaneError, "configuration already exists"):
+            apply_project(self.repo, catalog=catalog)
+        self.assertEqual(path.read_text(encoding="utf-8"), 'model = "custom"\n')
+        self.assertFalse((self.repo / ".agents/plugins/browser-tools").exists())
+        path.unlink()
+        apply_project(self.repo, catalog=catalog)
+        path.write_text('model = "external"\n', encoding="utf-8")
+        with self.assertRaisesRegex(ControlPlaneError, "configuration was changed"):
+            clean_project(self.repo)
+        self.assertEqual(path.read_text(encoding="utf-8"), 'model = "external"\n')
+        self.assertTrue((self.repo / ".agents/plugins/browser-tools").is_junction())
 
 
 if __name__ == "__main__":

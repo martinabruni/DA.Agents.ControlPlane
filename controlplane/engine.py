@@ -19,6 +19,7 @@ from .catalog import (
     PROVIDER_FOLDERS,
     Catalog,
     CatalogError,
+    Entry,
     Key,
     Mode,
     default_keys,
@@ -26,6 +27,7 @@ from .catalog import (
     scan_catalog,
     target_path,
 )
+from .native_config import CODEX_CONFIG, NATIVE_PATHS, native_files, plugin_target
 from .paths import project_state_directory
 
 
@@ -43,6 +45,7 @@ class ProjectState:
     mode: str = "mvp"
     overrides: dict[str, dict[str, bool]] = field(default_factory=dict)
     owned_links: dict[str, str] = field(default_factory=dict)
+    owned_files: dict[str, str] = field(default_factory=dict)
     owned_excludes: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=lambda: ["standard"])
 
@@ -66,14 +69,23 @@ class ApplyResult:
     unchanged: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class _FileChange:
+    path: Path
+    original: bytes | None
+    updated: bytes | None
+
+
 @dataclass
 class _Plan:
     changes: list[PlannedChange]
     creates: list[tuple[str, Path, Path]]
     removals: list[tuple[str, Path, Path]]
+    file_changes: list[_FileChange]
     empty_directories: list[Path]
     unchanged: list[str]
     owned_links: dict[str, str]
+    owned_files: dict[str, str]
     owned_excludes: list[str]
     exclude_path: Path
     exclude_existed: bool
@@ -224,6 +236,7 @@ def _read_state(path: Path, root: Path) -> ProjectState | None:
         mode=data.get("mode"),
         overrides=data.get("overrides"),
         owned_links=data.get("owned_links"),
+        owned_files=data.get("owned_files", {}),
         owned_excludes=data.get("owned_excludes"),
         providers=data.get("providers", ["standard"]),
     )
@@ -257,6 +270,7 @@ def _validate_state(state: ProjectState) -> None:
         or not isinstance(state.mode, str)
         or not isinstance(state.overrides, dict)
         or not isinstance(state.owned_links, dict)
+        or not isinstance(state.owned_files, dict)
         or not isinstance(state.owned_excludes, list)
     ):
         raise ControlPlaneError("Project state is incomplete or invalid.")
@@ -270,10 +284,20 @@ def _validate_state(state: ProjectState) -> None:
             raise ControlPlaneError("Project state overrides are invalid.")
         _parse_overrides(entries)
     for relative, source in state.owned_links.items():
-        if _link_name(relative) is None or not isinstance(source, str) or not Path(source).is_absolute():
+        if relative in NATIVE_PATHS or _link_name(relative) is None or not isinstance(source, str) or not Path(source).is_absolute():
             raise ControlPlaneError("Project state contains an unsupported owned link.")
+    for relative, digest in state.owned_files.items():
+        if (
+            relative not in NATIVE_PATHS
+            or not isinstance(digest, str)
+            or len(digest) != 64
+            or any(character not in "0123456789abcdef" for character in digest)
+        ):
+            raise ControlPlaneError("Project state contains an unsupported owned configuration file.")
     for line in state.owned_excludes:
-        if not isinstance(line, str) or not line.startswith("/") or _link_name(line[1:]) is None:
+        if not isinstance(line, str) or not line.startswith("/") or (
+            line[1:] not in NATIVE_PATHS and _link_name(line[1:]) is None
+        ):
             raise ControlPlaneError("Project state contains an unsupported Git exclude entry.")
 
 
@@ -448,20 +472,30 @@ def save_project_overrides(
     return state
 
 
-def desired_links(state: ProjectState, catalog: Catalog) -> dict[str, Path]:
-    """Map the selected entries for every enabled provider to their catalog sources."""
+def _selected_entries(state: ProjectState, catalog: Catalog) -> tuple[Entry, ...]:
     mode = _find_mode(catalog, state.mode)
     selected = effective_keys(catalog, mode, _parse_overrides(state.overrides.get(state.mode, {})))
+    return tuple(entry for section, entries in catalog.sections.items() for entry in entries if (section, entry.name) in selected)
+
+
+def _desired_links(entries: tuple[Entry, ...], providers: list[str]) -> dict[str, Path]:
     links: dict[str, Path] = {}
-    for section, entries in catalog.sections.items():
-        for entry in entries:
-            if (section, entry.name) in selected:
-                for provider in state.providers:
-                    relative = target_path(entry, provider).rstrip("/")
-                    if relative in links and links[relative] != entry.path:
-                        raise ControlPlaneError(f"Multiple catalog entries map to {relative}.")
-                    links[relative] = entry.path
+    for entry in entries:
+        if entry.section == "mcp":
+            continue
+        for provider in providers:
+            relative = plugin_target(entry, provider) if entry.section == "plugins" else target_path(entry, provider).rstrip("/")
+            if relative is None:
+                continue
+            if relative in NATIVE_PATHS or (relative in links and links[relative] != entry.path):
+                raise ControlPlaneError(f"Multiple catalog entries map to {relative}.")
+            links[relative] = entry.path
     return links
+
+
+def desired_links(state: ProjectState, catalog: Catalog) -> dict[str, Path]:
+    """Map selected entries to the links their enabled providers support."""
+    return _desired_links(_selected_entries(state, catalog), state.providers)
 
 
 def _safe_repo_path(root: Path, relative: str, *, allow_leaf_reparse: bool = False) -> Path:
@@ -737,6 +771,63 @@ def _conflict(relative: str, detail: str) -> PlannedChange:
     return PlannedChange("conflict", relative, detail)
 
 
+def _file_digest(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def _plan_native_files(
+    root: Path, owned: dict[str, str], desired: dict[str, bytes], changes: list[PlannedChange]
+) -> tuple[list[_FileChange], dict[str, str]]:
+    edits: list[_FileChange] = []
+    ownership: dict[str, str] = {}
+    for relative in sorted(owned.keys() | desired.keys()):
+        target = _safe_repo_path(root, relative)
+        expected = owned.get(relative)
+        updated = desired.get(relative)
+        original = None
+        if _tracked(root, relative):
+            changes.append(_conflict(relative, "tracked by Git; the control plane will not change it"))
+            continue
+        if target.exists():
+            if expected is None:
+                changes.append(_conflict(relative, "configuration already exists and is not engine-owned"))
+                continue
+            if not target.is_file():
+                changes.append(_conflict(relative, "engine-owned configuration was changed outside the control plane"))
+                continue
+            original = target.read_bytes()
+            if _file_digest(original) != expected:
+                changes.append(_conflict(relative, "engine-owned configuration was changed outside the control plane"))
+                continue
+        elif expected is not None and updated is not None:
+            changes.append(_conflict(relative, "engine-owned configuration is missing; refusing to recreate it"))
+            continue
+
+        if updated is not None:
+            digest = _file_digest(updated)
+            ownership[relative] = digest
+            action = "unchanged" if original == updated else "update" if original is not None else "create"
+            changes.append(PlannedChange(action, relative, f"native configuration (sha256 {digest[:12]})"))
+        elif original is not None:
+            changes.append(PlannedChange("remove", relative, "no longer selected; engine-owned configuration"))
+        else:
+            changes.append(PlannedChange("drop", relative, "no longer selected; nothing on disk"))
+        if original != updated:
+            edits.append(_FileChange(target, original, updated))
+    return edits, ownership
+
+
+def _apply_native_files(root: Path, edits: list[_FileChange], undo: list[Callable[[], None]], changed: list[str]) -> None:
+    for edit in edits:
+        _assert_no_reparse_components(edit.path)
+        current = edit.path.read_bytes() if edit.path.is_file() else None
+        if current != edit.original or (edit.path.exists() and not edit.path.is_file()):
+            raise ControlPlaneError(f"Native configuration changed since preview: {edit.path.name}")
+        _restore_file(edit.path, edit.updated)
+        undo.append(partial(_restore_file, edit.path, edit.original))
+        changed.append(edit.path.relative_to(root).as_posix())
+
+
 def _empty_provider_directories(
     root: Path, removals: set[Path], creates: set[Path]
 ) -> list[Path]:
@@ -757,6 +848,11 @@ def _empty_provider_directories(
                 continue
             empty.append(directory)
             disappearing.add(directory)
+    codex = root / ".codex"
+    if root / CODEX_CONFIG in removals and codex.is_dir() and not _is_reparse(codex):
+        if all(child in disappearing for child in codex.iterdir()) and not any(codex in target.parents for target in creates):
+            if not _tracked(root, ".codex"):
+                empty.append(codex)
     return empty
 
 
@@ -769,7 +865,8 @@ def _prune_directories(root: Path, directories: list[Path], undo: list[Callable[
 
 
 def _build_plan(root: Path, state: ProjectState, catalog: Catalog) -> _Plan:
-    desired = desired_links(state, catalog)
+    entries = _selected_entries(state, catalog)
+    desired = _desired_links(entries, state.providers)
     changes: list[PlannedChange] = []
     creates: list[tuple[str, Path, Path]] = []
     removals: list[tuple[str, Path, Path]] = []
@@ -818,8 +915,17 @@ def _build_plan(root: Path, state: ProjectState, catalog: Catalog) -> _Plan:
             changes.append(PlannedChange("remove", relative, "no longer selected"))
             released.append(relative)
 
+    file_changes, owned_files = _plan_native_files(
+        root, state.owned_files,
+        native_files(entries, state.providers, desired, _find_mode(catalog, state.mode).guidance),
+        changes,
+    )
+    unchanged.extend(change.path for change in changes if change.action == "unchanged" and change.path in owned_files)
+    released.extend(relative for relative in state.owned_files if relative not in owned_files)
     empty_directories = _empty_provider_directories(
-        root, {target for _, target, _ in removals}, {target for _, target, _ in creates}
+        root,
+        {target for _, target, _ in removals} | {edit.path for edit in file_changes if edit.updated is None},
+        {target for _, target, _ in creates} | {edit.path for edit in file_changes if edit.updated is not None},
     )
     for directory in empty_directories:
         changes.append(PlannedChange("remove", directory.relative_to(root).as_posix(), "empty directory"))
@@ -828,7 +934,7 @@ def _build_plan(root: Path, state: ProjectState, catalog: Catalog) -> _Plan:
     existed = exclude.exists()
     base = exclude.read_bytes() if existed else b""
     other_owned, other_required = _shared_worktree_exclude_ownership(root, exclude)
-    required = {_exclude_line(relative) for relative in owned_links}
+    required = {_exclude_line(relative) for relative in owned_links.keys() | owned_files.keys()}
     released_lines = {_exclude_line(relative) for relative in released}
     removable = sorted(((set(state.owned_excludes) | other_owned) & released_lines) - other_required - required)
     present = {line.rstrip(b"\r\n") for line in base.splitlines()}
@@ -844,9 +950,11 @@ def _build_plan(root: Path, state: ProjectState, catalog: Catalog) -> _Plan:
         changes=changes,
         creates=creates,
         removals=removals,
+        file_changes=file_changes,
         empty_directories=empty_directories,
         unchanged=unchanged,
         owned_links=owned_links,
+        owned_files=owned_files,
         owned_excludes=owned_excludes,
         exclude_path=exclude,
         exclude_existed=existed,
@@ -888,6 +996,7 @@ def apply_project(
         raise ControlPlaneError("; ".join(f"{change.path}: {change.detail}" for change in conflicts))
 
     state.owned_links = plan.owned_links
+    state.owned_files = plan.owned_files
     state.owned_excludes = plan.owned_excludes
     previous_state_path = _state_path(root)
     previous_state = previous_state_path.read_bytes() if previous_state_path.exists() else None
@@ -902,6 +1011,7 @@ def apply_project(
             _create_link(target, source)
             undo.append(partial(_remove_link, target))
             changed.append(relative)
+        _apply_native_files(root, plan.file_changes, undo, changed)
         _prune_directories(root, plan.empty_directories, undo, changed)
         if plan.exclude_updated != plan.exclude_base:
             _atomic_write(plan.exclude_path, plan.exclude_updated)
@@ -928,8 +1038,17 @@ def status_project(path: str | Path) -> list[str]:
         else:
             status = "changed"
         rows.append(f"{status:10} {relative}")
-    if not state.owned_links:
-        rows.append("No engine-owned links yet.")
+    for relative, digest in sorted(state.owned_files.items()):
+        target = _safe_repo_path(root, relative)
+        if not target.exists():
+            status = "missing"
+        elif target.is_file() and _file_digest(target.read_bytes()) == digest:
+            status = "ok"
+        else:
+            status = "changed"
+        rows.append(f"{status:10} {relative}")
+    if not state.owned_links and not state.owned_files:
+        rows.append("No engine-owned links or configuration files yet.")
     return rows
 
 
@@ -973,7 +1092,7 @@ def _shared_worktree_exclude_ownership(root: Path, exclude: Path) -> tuple[set[s
         if os.path.normcase(os.path.abspath(other_exclude)) != exclude_key:
             continue
         owned_entries.update(other_state.owned_excludes)
-        required_entries.update(_exclude_line(relative) for relative in other_state.owned_links)
+        required_entries.update(_exclude_line(relative) for relative in other_state.owned_links.keys() | other_state.owned_files.keys())
     return owned_entries, required_entries
 
 
@@ -990,7 +1109,14 @@ def clean_project(path: str | Path) -> tuple[str, ...]:
             raise ControlPlaneError(f"Refusing to remove changed engine-owned link: {relative}")
         removals.append((relative, target, Path(source)))
 
-    empty_directories = _empty_provider_directories(root, {target for _, target, _ in removals}, set())
+    changes: list[PlannedChange] = []
+    file_changes, _ = _plan_native_files(root, state.owned_files, {}, changes)
+    conflicts = [change for change in changes if change.action == "conflict"]
+    if conflicts:
+        raise ControlPlaneError("; ".join(f"{change.path}: {change.detail}" for change in conflicts))
+    empty_directories = _empty_provider_directories(
+        root, {target for _, target, _ in removals} | {edit.path for edit in file_changes}, set()
+    )
     exclude = _exclude_path(root)
     existed = exclude.exists()
     original = exclude.read_bytes() if existed else b""
@@ -1009,12 +1135,14 @@ def clean_project(path: str | Path) -> tuple[str, ...]:
             _remove_link(target)
             undo.append(partial(_create_link, target, source))
             changed.append(relative)
+        _apply_native_files(root, file_changes, undo, changed)
         _prune_directories(root, empty_directories, undo, changed)
         if updated != original:
             _atomic_write(exclude, updated)
             undo.append(partial(_restore_file, exclude, original if existed else None))
             changed.append("Git info/exclude")
         state.owned_links = {}
+        state.owned_files = {}
         state.owned_excludes = preserved
         undo.append(partial(_restore_file, previous_state_path, previous_state))
         _save_state(state)

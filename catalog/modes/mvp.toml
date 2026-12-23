@@ -1,0 +1,7 @@
+name = "mvp"
+description = "Build the smallest working product and verify its essential user flows."
+guidance = "Prioritize the smallest complete implementation that demonstrates the essential user flow."
+instructions = ["behaviour.instructions.md", "mvp.instructions.md"]
+skills = ["find-skills/", "handoff/", "karpathy-guidelines/", "pr/", "verification-before-completion/"]
+mcp = ["context7.json"]
+targets = ["agents"]

@@ -7,7 +7,6 @@ Research the facts a decision depends on instead of assuming them, and explain u
 Once the destination is clear, turn it into a spec and tickets. For work too large for one session, map it with wayfinder and resolve one decision ticket at a time.
 Surface open questions instead of guessing; use a questionnaire when the user must answer them.
 """
-agents = ["reviewer.md"]
-instructions = ["quality.md"]
+instructions = ["behaviour.instructions.md"]
+skills = ["domain-modeling/", "grill-me/", "grill-with-docs/", "grilling/", "handoff/", "prototype/", "research/", "setup-matt-pocock-skills/", "setup-orchestration/", "teacher/", "to-spec/", "to-tickets/", "triage/", "wayfinder/"]
 targets = ["agents"]
-skills = ["grilling", "grill-me", "grill-with-docs", "domain-modeling", "wayfinder", "prototype", "research", "teacher", "to-questionnaire", "to-spec", "to-tickets", "setup-matt-pocock-skills"]
